@@ -44,11 +44,6 @@ class PmRecordController extends Controller
                 Session::flash('error', 'ไม่พบอุปกรณ์ของแผนนี้');
                 $this->redirect('/pm-schedules');
             }
-            if (isset($_POST['inspection_device_id']) && ($schedule['asset_group'] ?? '') !== 'it') {
-                Session::remove('pm_form_old_' . $scheduleId);
-                Session::flash('error', 'กลุ่มอุปกรณ์เปลี่ยนแล้ว กรุณาเปิดแบบฟอร์มใหม่');
-                $this->redirect("/pm-schedules/{$scheduleId}/record");
-            }
             if (($schedule['asset_group'] ?? '') === 'it') {
                 if ($this->input('inspection_device_id') !== (string)$schedule['svp_device_id']) {
                     Session::remove('pm_form_old_' . $scheduleId);
