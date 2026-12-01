@@ -3,22 +3,26 @@ class PmITTemplateGroup extends Model
 {
     protected string $table = 'pm_it_template_groups';
 
+    private const FROM_JOINS = "FROM pm_it_template_groups pmittg
+        LEFT JOIN device_type dt ON dt.svp_device_type_id = pmittg.svp_device_type_id";
+
+    private const SELECT_COLUMNS = "pmittg.pm_it_template_group_id, pmittg.template_code, pmittg.template_name, pmittg.status,
+        dt.svp_device_type_name AS device_type_name";
+
     // whitelist คอลัมน์ที่ยอมให้ sort ได้เท่านั้น (กัน SQL Injection)
-    private const SORTABLE_COLUMNS = ['pm_it_template_group_id', 'template_name'];
+    private const SORTABLE_COLUMNS = ['pm_it_template_group_id', 'template_code', 'template_name', 'status', 'device_type_name'];
 
     public function find(int $id, string $pk = 'pm_it_template_group_id'): ?array
     {
         return parent::find($id, $pk);
     }
 
-    public function allSorted(string $sort = 'pm_it_template_group_id', string $dir = 'asc'): array
+    public function allSorted(): array
     {
-        if (!in_array($sort, self::SORTABLE_COLUMNS, true)) {
-            $sort = 'pm_it_template_group_id';
-        }
-        $dir = strtolower($dir) === 'desc' ? 'DESC' : 'ASC';
-
-        return $this->query("SELECT * FROM {$this->table} ORDER BY {$sort} {$dir}")->fetchAll();
+        $sql = "SELECT " . self::SELECT_COLUMNS . "
+                " . self::FROM_JOINS . "
+                ORDER BY pmittg.template_name";
+        return $this->query($sql)->fetchAll();
     }
 
     public function update(int $id, array $data, string $pk = 'pm_it_template_group_id'): bool

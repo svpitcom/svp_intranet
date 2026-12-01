@@ -17,7 +17,7 @@ function sortLink(string $column, string $label, string $sort, string $dir, stri
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h1>กลุ่ม PM IT</h1>
     <?php if ($currentUser['user_role'] === 'admin'): ?>
-        <a href="<?= APP_URL ?>/pm_it_template_group/create" class="btn btn-primary btn-sm">+ เพิ่มประเภทอุปกรณ์</a>
+        <a href="<?= APP_URL ?>/pm_it_template_group/create" class="btn btn-primary btn-sm">+ เพิ่มกลุ่ม PM อุปกรณ์</a>
     <?php endif; ?>
 </div>
 
@@ -29,8 +29,9 @@ require BASE_PATH . '/app/Views/partials/search.php'; ?>
     <table class="table table-striped table-hover align-middle bg-white">
         <thead class="table-dark">
             <tr>
-                <th style="cursor:pointer;"><?= sortLink('pm_it_template_group_id', 'GRUop_ID', $sort, $dir, $nextDir) ?></th>
-                <th style="cursor:pointer;"><?= sortLink('svp_device_type_name', 'ชื่อประเภทอุปกรณ์', $sort, $dir, $nextDir) ?></th>
+                <th style="cursor:pointer;"><?= sortLink('pm_it_template_group_id', 'Group ID', $sort, $dir, $nextDir) ?></th>
+                <th style="cursor:pointer;"><?= sortLink('template_name', 'ชื่อประเภทอุปกรณ์', $sort, $dir, $nextDir) ?></th>
+                <th style="cursor:pointer;"><?= sortLink('device_type_name', 'ชื่อประเภทอุปกรณ์', $sort, $dir, $nextDir) ?></th>
                 <?php if ($currentUser['user_role'] === 'admin'): ?><th class="text-end">จัดการ</th><?php endif; ?>
             </tr>
         </thead>
@@ -38,7 +39,8 @@ require BASE_PATH . '/app/Views/partials/search.php'; ?>
             <?php foreach ($pm_it_template_group as $dt): ?>
                 <tr>
                     <td><?= htmlspecialchars($dt['pm_it_template_group_id'] ?? '-') ?></td>
-                    <td><?= htmlspecialchars($dt['svp_device_type_name'] ?? '-') ?></td>
+                    <td><?= htmlspecialchars($dt['template_name'] ?? '-') ?></td>
+                    <td><?= htmlspecialchars($dt['device_type_name'] ?? '-') ?></td>
                     <?php if ($currentUser['user_role'] === 'admin'): ?>
                         <td class="text-end">
                             <a href="<?= APP_URL ?>/pm_it_template_group/<?= $dt['pm_it_template_group_id'] ?>/edit" class="btn btn-sm btn-outline-primary">แก้ไข</a>
