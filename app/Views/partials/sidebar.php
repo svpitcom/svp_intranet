@@ -6,7 +6,7 @@ if ($basePath !== '' && str_starts_with($currentPath, $basePath . '/')) $current
 $navGroups = [
     'ภาพรวม' => [['/', 'หน้าแรก', 'house-door'], ['/announcements', 'ประกาศภายใน', 'megaphone'], ['/notifications', 'การแจ้งเตือน', 'bell']],
     'บุคลากร' => [['/users', 'ผู้ใช้งาน', 'people'], ['/departments', 'แผนก', 'diagram-3'], ['/positions', 'ตำแหน่ง', 'person-badge']],
-    'อุปกรณ์' => [['/devices', 'ทะเบียนอุปกรณ์', 'laptop'], ['/device_types', 'ประเภทอุปกรณ์', 'grid'],['/pm_it_template_group', 'ฌพีชชหฟกหฟกสม', 'grid']],
+    'อุปกรณ์' => [['/devices', 'ทะเบียนอุปกรณ์', 'laptop'], ['/device_types', 'ประเภทอุปกรณ์', 'grid'],['/pm_it_template_group', 'Template Group', 'calendar2-check']],
     'งานบำรุงรักษา' => [['/tickets', 'แจ้งซ่อม / ติดตามงาน', 'tools'], ['/pm-schedules', 'แผนบำรุงรักษา', 'calendar2-check'], ['/pm-records', 'ประวัติการทำ PM', 'clock-history']],
     'คำขอและอนุมัติ' => [['/requests', 'คำขออนุมัติ', 'clipboard-check']],
 ];

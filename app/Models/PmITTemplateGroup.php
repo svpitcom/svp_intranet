@@ -17,7 +17,7 @@ class PmITTemplateGroup extends Model
         return parent::find($id, $pk);
     }
 
-    public function allSorted(): array
+    public function allPmITTPGroup(): array
     {
         $sql = "SELECT " . self::SELECT_COLUMNS . "
                 " . self::FROM_JOINS . "

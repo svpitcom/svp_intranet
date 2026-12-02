@@ -17,7 +17,7 @@ class PmITTemplateGroupController extends Controller
             $sort = 'template_name';
         }
         $dir  = $this->input('dir', 'asc');
-        $pm_it_template_group = (new PmITTemplateGroup())->allSorted($sort, $dir);
+        $pm_it_template_group = (new PmITTemplateGroup())->allPmITTPGroup($sort, $dir);
         $pm_it_template_group = Search::rows($pm_it_template_group, Search::term(), ['pm_it_template_group_id', 'pm_it_template_group_id']);
 
         $this->view('pm_it_template_group/index', ['pm_it_template_group' => $pm_it_template_group]);
@@ -38,10 +38,14 @@ class PmITTemplateGroupController extends Controller
         }
 
         (new PmITTemplateGroup())->insert([
-            'svp_device_type_name' => $this->input('svp_device_type_name'),
+            'svp_device_type_id' => $this->input('svp_device_type_id') ?: null,
+            'template_code' => $this->input('template_code'),
+            'template_name' => $this->input('template_name'),
+            'description' => $this->input('description'),
+            'is_active'          => 1,
         ]);
 
-        Session::flash('success', 'เพิ่มประเภทอุปกรณ์เรียบร้อยแล้ว');
+        Session::flash('success', 'เพิ่ม Template Group');
         $this->redirect('/pm_it_template_group');
     }
 

@@ -30,7 +30,7 @@ require BASE_PATH . '/app/Views/partials/search.php'; ?>
         <thead class="table-dark">
             <tr>
                 <th style="cursor:pointer;"><?= sortLink('pm_it_template_group_id', 'Group ID', $sort, $dir, $nextDir) ?></th>
-                <th style="cursor:pointer;"><?= sortLink('template_name', 'ชื่อประเภทอุปกรณ์', $sort, $dir, $nextDir) ?></th>
+                <th style="cursor:pointer;"><?= sortLink('template_name', 'ชื่อกลุ่ม Template', $sort, $dir, $nextDir) ?></th>
                 <th style="cursor:pointer;"><?= sortLink('device_type_name', 'ชื่อประเภทอุปกรณ์', $sort, $dir, $nextDir) ?></th>
                 <?php if ($currentUser['user_role'] === 'admin'): ?><th class="text-end">จัดการ</th><?php endif; ?>
             </tr>
