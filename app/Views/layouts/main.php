@@ -9,7 +9,8 @@
         // Restore the desktop preference before the first layout is painted.
         try {
             document.documentElement.classList.toggle('sidebar-collapsed', localStorage.getItem('svp.sidebar.collapsed') === '1');
-        } catch (_) { /* Navigation remains available when browser storage is blocked. */ }
+        } catch (_) {
+            /* Navigation remains available when browser storage is blocked. */ }
     </script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
     <link rel="stylesheet" href="<?= APP_URL ?>/assets/vendor/bootstrap/css/bootstrap.min.css">
@@ -35,7 +36,16 @@
             <?php endif; ?>
             <?php if ($msg = Session::flash('errors')): ?>
                 <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                    <?= htmlspecialchars($msg) ?><button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="ปิดข้อความ"></button>
+                    <?php if (is_array($msg)): ?>
+                        <ul class="mb-0 ps-3">
+                            <?php foreach ($msg as $err): ?>
+                                <li><?= htmlspecialchars((string) $err) ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php else: ?>
+                        <?= htmlspecialchars((string) $msg) ?>
+                    <?php endif; ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="ปิดข้อความ"></button>
                 </div>
             <?php endif; ?>
             <?= $content ?>

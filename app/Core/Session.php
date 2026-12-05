@@ -44,7 +44,7 @@ class Session
         session_destroy();
     }
 
-    public static function flash(string $key, ?string $message = null)
+    public static function flash(string $key, mixed $message = null)
     {
         if ($message !== null) {
             $_SESSION['_flash'][$key] = $message;

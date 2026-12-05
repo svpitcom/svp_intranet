@@ -136,8 +136,22 @@ return [
 
     'GET /pm_it_template_group'        => ['PmITTemplateGroupController', 'index', ['auth']],
     'GET /pm_it_template_group/create'       => ['PmITTemplateGroupController', 'create', ['auth', 'role:admin']],
-    'POST /pm_it_template_group/create'      => ['PmITTemplateGroupController', 'store', ['auth', 'role:admin']],
+    'POST /pm_it_template_group/store'      => ['PmITTemplateGroupController', 'store', ['auth', 'role:admin']],
     'GET /pm_it_template_group/{id}/edit'    => ['PmITTemplateGroupController', 'edit', ['auth', 'role:admin']],
     'POST /pm_it_template_group/{id}/edit'   => ['PmITTemplateGroupController', 'update', ['auth', 'role:admin']],
     'POST /pm_it_template_group/{id}/delete' => ['PmITTemplateGroupController', 'destroy', ['auth', 'role:admin']],
+
+    'GET /pm_it_template'        => ['PmITTemplateController', 'index', ['auth']],
+    'GET /pm_it_template/create'       => ['PmITTemplateController', 'create', ['auth', 'role:admin']],
+    'POST /pm_it_template/store'      => ['PmITTemplateController', 'store', ['auth', 'role:admin']],
+    'GET /pm_it_template/{id}/edit'    => ['PmITTemplateController', 'edit', ['auth', 'role:admin']],
+    'POST /pm_it_template/{id}/edit'   => ['PmITTemplateController', 'update', ['auth', 'role:admin']],
+    'POST /pm_it_template/{id}/delete' => ['PmITTemplateController', 'destroy', ['auth', 'role:admin']],
+
+    'GET /pm_it_template_item' => ['PmITTemplateItemController', 'index', ['auth']],
+    'GET /pm_it_template_item/create' =>  ['PmITTemplateItemController', 'create', ['auth', 'role:admin']],
+    'POST /pm_it_template_item/store' =>  ['PmITTemplateItemController', 'store', ['auth', 'role:admin']],
+    'GET /pm_it_template_item/{id}/edit' =>  ['PmITTemplateItemController', 'edit', ['auth', 'role:admin']],
+    'POST /pm_it_template_item/{id}/update' => ['PmITTemplateItemController', 'update', ['auth', 'role:admin']],
+    'POST /pm_it_template_item/{id}/delete' =>  ['PmITTemplateItemController', 'destroy', ['auth', 'role:admin']],
 ];
