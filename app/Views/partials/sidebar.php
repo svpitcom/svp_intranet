@@ -38,6 +38,7 @@ if (KpiPolicy::allows(Session::get('user'))) {
     $navGroups['ผลการดำเนินงาน'] = [['/kpi', 'KPI แผนก', 'graph-up-arrow']];
 }
 if (ItDeviceAccess::allows(Session::get('user'))) {
+    $navGroups['PM อุปกรณ์ IT'] = [['/pm-it', 'จัดการงาน PM IT', 'clipboard-check']];
     $navGroups['แบบฟอร์ม IT'] = [['/it-backup', 'ตรวจ Backup Server', 'hdd-network']];
 }
 if (DocumentControlAccess::allows(Session::get('user'))) {
