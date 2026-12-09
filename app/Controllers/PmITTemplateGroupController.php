@@ -9,4 +9,5 @@ class PmITTemplateGroupController extends PmITController
     public function store(): void { $this->change(fn()=>$this->wf()->saveGroup($_POST),'/pm-it/groups/create','/pm-it/groups'); }
     public function update(int $id): void { $this->change(fn()=>$this->wf()->saveGroup($_POST,$id),'/pm-it/groups/'.$id.'/edit','/pm-it/groups'); }
     public function destroy(int $id): void { $this->change(fn()=>$this->wf()->saveGroup(array_replace($this->wf()->groups->requireRow($id),['status'=>'inactive']),$id),'/pm-it/groups','/pm-it/groups'); }
+    public function delete(int $id): void { $this->change(fn()=>$this->wf()->deleteGroup($id),'/pm-it/groups','/pm-it/groups'); }
 }

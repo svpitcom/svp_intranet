@@ -32,9 +32,11 @@ $query=array_intersect_key($_GET,array_flip(['q','from','to','status','batch_id'
 <?php else: ?><?= $e($r[$key]??'—') ?><?php endif; ?>
 <?php if($key==='due_date'&&$r[$key]<date('Y-m-d')&&(in_array($r['status'],['pending','in_progress'],true)||($r['status']==='scheduled'&&($r['open_count']??0)>0))): ?><div class="text-danger small">เกินกำหนด</div><?php endif; ?>
 </td><?php endforeach; ?>
-<td class="text-nowrap">
+<td<?= $section==='templates'?' style="min-width:200px;white-space:normal"':' class="text-nowrap"' ?>>
 <?php if($section==='groups'&&$canManage): ?><a class="btn btn-sm btn-outline-primary" href="<?= APP_URL ?>/pm-it/groups/<?= $id ?>/edit">แก้ไข</a>
-<?php elseif($section==='templates'): ?><a class="btn btn-sm btn-outline-primary" href="<?= APP_URL ?>/pm-it/templates/<?= $id ?>">Checklist / ตรวจสอบ</a>
+<form class="d-inline" method="post" action="<?= APP_URL ?>/pm-it/groups/<?= $id ?>/delete" onsubmit="return confirm('ยืนยันลบกลุ่มแบบฟอร์มนี้ รวมถึง Revision และหัวข้อตรวจในกลุ่ม? ลบได้เฉพาะกลุ่มที่ไม่มีแผน PM หรือประวัติผลตรวจอ้างอิง')"><?= $csrf ?><button class="btn btn-sm btn-outline-danger">ลบ</button></form>
+<?php elseif($section==='templates'): ?><a class="btn btn-sm btn-outline-primary" href="<?= APP_URL ?>/pm-it/templates/<?= $id ?>">จัดการหัวข้อ PM</a>
+<?php if($canManage): ?><div class="mt-2"><a class="btn btn-sm btn-primary" href="<?= APP_URL ?>/pm-it/items/create?template_id=<?= $id ?>">+ เพิ่มหัวข้อตรวจ</a></div><?php endif; ?>
 <?php elseif($section==='batches'): ?>
 <a class="btn btn-sm btn-outline-primary" href="<?= APP_URL ?>/pm-it/schedules?batch_id=<?= $id ?>">ดูงานตรวจ</a>
 <?php if($canManage&&$r['status']!=='cancelled'): ?><form method="post" action="<?= APP_URL ?>/pm-it/batches/<?= $id ?>/cancel" class="d-inline" onsubmit="return confirm('ยกเลิกแผนทั้งชุดหรือไม่?')"><?= $csrf ?><button class="btn btn-sm btn-outline-danger">ยกเลิก</button></form><?php endif; ?>

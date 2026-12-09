@@ -51,7 +51,9 @@ try {
     denied(fn()=>$wf->publish($t0),'empty checklist cannot publish');
     $itemInput=['pm_it_template_id'=>$t0,'sequence_no'=>1,'section_name'=>'Hardware','item_code'=>'PC01','pm_it_name'=>'Check condition','inspection_method'=>'Inspect','standard'=>'Good','item_type'=>'pass_fail','options'=>'','is_required'=>1,'is_active'=>1];
     $wf->saveItem($itemInput);$wf->publish($t0);
-    denied(fn()=>$wf->saveItem($itemInput),'published checklist is immutable');
+    $initialItem=$wf->items->forTemplate($t0)[0];
+    $wf->saveItem($itemInput,(int)$initialItem['pm_it_template_item_id']);
+    check(count($wf->items->forTemplate($t0))===1,'published checklist can be updated directly');
     $t1=$wf->saveTemplate(array_replace($templateInput,['revision'=>'PC-R1','effective_date'=>$today,'expiry_date'=>date('Y-m-d',strtotime('+1 year'))]),0,$t0);
     check(count($wf->items->forTemplate($t1))===1,'clone copies checklist to new revision');
     $types=['number','text','select','checkbox'];$seq=2;
@@ -141,6 +143,37 @@ try {
 
     // Render actual views with PHP notices promoted to errors, including every input type.
     $common=['canManage'=>true,'actor'=>1,'options'=>$wf->devices->options(),'pmError'=>null,'old'=>[]];
+    $draftItems=$wf->items->forTemplate($overlap);
+    $draftItemId=(int)$draftItems[0]['pm_it_template_item_id'];
+    $draftView=['row'=>$wf->templates->requireRow($overlap),'items'=>$draftItems,'checks'=>[]];
+    check(str_contains(viewHtml('template',$common+$draftView),'/items/'.$draftItemId.'/delete'),'draft checklist exposes remove action');
+    check(!str_contains(viewHtml('template',array_replace($common,['canManage'=>false])+$draftView),'/delete'),'staff cannot see remove action');
+    denied(fn()=>$inspector->deleteItem($draftItemId),'staff cannot remove checklist item');
+    $wf->disableItem($draftItemId);
+    check((int)$wf->items->requireRow($draftItemId)['is_active']===0,'remove deactivates draft item');
+    $originalItem=$wf->items->forTemplate($t0)[0];
+    check((int)$originalItem['is_active']===1,'removing cloned item preserves original revision');
+    check(str_contains(viewHtml('template',$common+['row'=>$wf->templates->requireRow($t0),'items'=>[$originalItem],'checks'=>[]]),'/items/create?template_id='.$t0),'published checklist offers direct create');
+    $_GET=['template_id'=>(string)$overlap];ob_start();(new PmITTemplateItemController())->create();$itemForm=ob_get_clean();$_GET=[];
+    check((bool)preg_match('/name="sequence_no"[^>]*value="2"/',$itemForm),'new item defaults to next sequence including inactive items');
+    $wf->deleteItem($draftItemId);
+    check($wf->items->find($draftItemId)===null,'unused draft item physically deleted');
+    $newItem=$wf->saveItem(array_replace($itemInput,['pm_it_template_id'=>$t1,'sequence_no'=>99,'item_code'=>'CRUD']));
+    check($newItem>0,'create directly in published template');
+    $wf->deleteItem($newItem);
+    check($wf->items->find($newItem)===null,'unused published item physically deleted');
+    $usedItem=(int)$wf->record($rid)['answers'][0]['pm_it_templates_items_id'];
+    $savedAnswers=$wf->record($rid)['answers'];
+    $wf->saveItem(array_replace($itemInput,['pm_it_template_id'=>$t1,'pm_it_name'=>'Changed directly']),$usedItem);
+    check($wf->record($rid)['answers']===$savedAnswers,'editing published item preserves all saved answer snapshots');
+    $wf->deleteItem($usedItem);
+    check((int)$wf->items->requireRow($usedItem)['is_active']===0,'used item deactivated to preserve references');
+    check($wf->record($rid)['answers']===$savedAnswers,'deleting used item preserves saved inspection');
+    $wf->retire($overlap);
+    $retiredItem=$wf->saveItem(array_replace($itemInput,['pm_it_template_id'=>$overlap]));
+    $wf->saveItem(array_replace($itemInput,['pm_it_template_id'=>$overlap,'pm_it_name'=>'Retired edit']),$retiredItem);
+    $wf->deleteItem($retiredItem);
+    check($wf->items->find($retiredItem)===null,'retired template supports item create update delete');
     foreach(PmITReport::SECTIONS as $section=>$definition) {
         $rows=$wf->$section->listing();
         $html=viewHtml('listing',$common+['section'=>$section,'rows'=>$rows,'total'=>count($rows),'page'=>1,'statuses'=>array_unique(array_column($rows,'status'))]);
@@ -194,6 +227,26 @@ try {
     $_POST=['_csrf'=>'invalid'];ob_start();(new Router($routes))->dispatch('POST','/pm-it/batches');$response=ob_get_clean();
     check(http_response_code()===403,'router rejects invalid CSRF before mutation');
     http_response_code(200);
+    $beforeTemplates=$wf->templates->listing();$beforeItems=$wf->items->all();
+    denied(fn()=>$inspector->deleteGroup($gid),'staff cannot delete group');
+    denied(fn()=>$wf->deleteGroup($gid),'group with PM history cannot be deleted');
+    check($wf->templates->listing()===$beforeTemplates&&$wf->items->all()===$beforeItems,'blocked group deletion preserves templates and items');
+    $emptyGroup=$wf->saveGroup(array_replace($groupInput,['svp_device_type_id'=>2,'template_code'=>'EMPTY']));
+    $wf->deleteGroup($emptyGroup);check($wf->groups->find($emptyGroup)===null,'empty group deleted');
+    $unusedGroup=$wf->saveGroup(array_replace($groupInput,['svp_device_type_id'=>2,'template_code'=>'UNUSED']));
+    $unusedTemplate=$wf->saveTemplate(array_replace($templateInput,['pm_it_template_group_id'=>$unusedGroup,'revision'=>'Unused-R1']));
+    $unusedItem=$wf->saveItem(array_replace($itemInput,['pm_it_template_id'=>$unusedTemplate]));
+    $wf->publish($unusedTemplate);$wf->retire($unusedTemplate);
+    $wf->saveGroup(array_replace($wf->groups->requireRow($unusedGroup),['status'=>'inactive']),$unusedGroup);
+    $db->exec("CREATE TRIGGER pm_test_delete_failure BEFORE INSERT ON pm_audit_logs FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Test delete audit failure'");
+    try{$wf->deleteGroup($unusedGroup);throw new RuntimeException('Expected delete audit failure');}catch(PDOException $e){
+        check($wf->groups->find($unusedGroup)!==null&&$wf->templates->find($unusedTemplate)!==null&&$wf->items->find($unusedItem)!==null,'audit failure rolls back group deletion');
+    }
+    $db->exec('DROP TRIGGER pm_test_delete_failure');
+    $wf->deleteGroup($unusedGroup);
+    check($wf->groups->find($unusedGroup)===null&&$wf->templates->find($unusedTemplate)===null&&$wf->items->find($unusedItem)===null,'inactive unused group and its retired template and checklist deleted');
+    $_POST=['_csrf'=>'invalid'];ob_start();(new Router($routes))->dispatch('POST','/pm-it/groups/'.$gid.'/delete');ob_end_clean();
+    check(http_response_code()===403&&$wf->groups->find($gid)!==null,'group deletion requires CSRF');http_response_code(200);
     $beforeCount=count($wf->groups->listing());
     $db->exec("CREATE TRIGGER pm_test_audit_failure BEFORE INSERT ON pm_audit_logs FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Test audit failure'");
     try{$wf->saveGroup(array_replace($groupInput,['svp_device_type_id'=>2,'template_code'=>'PRINTER']));throw new RuntimeException('Expected audit failure');}catch(PDOException $e){check(count($wf->groups->listing())===$beforeCount,'audit failure rolls back business changes');}

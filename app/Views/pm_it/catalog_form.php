@@ -28,7 +28,7 @@ $f('change_note','รายละเอียดการเปลี่ยน�
 <input type="hidden" name="source" value="<?= (int)($v['source']??$source??0) ?>">
 <p class="text-muted">บันทึกเป็นฉบับร่างก่อน จากนั้นเพิ่ม Checklist และตรวจสอบก่อน Publish</p>
 <?php else:
-$choices=[];foreach($templates as $t)if($t['status']==='draft'||(int)$t['pm_it_template_id']===(int)($v['pm_it_template_id']??0))$choices[$t['pm_it_template_id']]=$t['template_code'].' · '.$t['revision'].' ('.$t['status'].')';
+$choices=[];foreach($templates as $t)$choices[$t['pm_it_template_id']]=$t['template_code'].' · '.$t['revision'].' ('.PmITView::label($t['status']).')';
 $f('pm_it_template_id','Template Revision',$v['pm_it_template_id']??'','select',$choices);
 $f('sequence_no','ลำดับ',$v['sequence_no']??1,'number');
 $f('section_name','หมวดหมู่',$v['section_name']??'','text',[],false,50);

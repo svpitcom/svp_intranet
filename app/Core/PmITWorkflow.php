@@ -73,10 +73,15 @@ final class PmITWorkflow
     }
     private function draftTemplate(int $id): array
     {
+        $t=$this->lockTemplate($id);
+        if($t['status']!=='draft')throw new DomainException('แก้ไขได้เฉพาะ Draft กรุณาสร้าง Revision ใหม่');
+        return $t;
+    }
+    private function lockTemplate(int $id): array
+    {
         $t=$this->templates->requireRow($id);
         $this->groups->requireRow((int)$t['pm_it_template_group_id'],true);
         $t=$this->templates->requireRow($id,true);
-        if($t['status']!=='draft')throw new DomainException('แก้ไขได้เฉพาะ Draft กรุณาสร้าง Revision ใหม่');
         return $t;
     }
     public function saveGroup(array $data,int $id=0): int
@@ -92,6 +97,33 @@ final class PmITWorkflow
             if($this->groups->conflict($type,$v['template_code'],$id))throw new DomainException('Device Type หรือรหัสกลุ่มนี้มีแล้ว');
             if($id)$this->groups->update($id,$v);else $id=$this->groups->insert($v);
             $this->log('template_group',$id,$old?'update':'create',$old,$v);return $id;
+        });
+    }
+    public function deleteGroup(int $id): void
+    {
+        $this->manage();$this->tx(function()use($id){
+            $old=$this->groups->requireRow($id);
+            $this->devices->type((int)$old['svp_device_type_id'],true);
+            $old=$this->groups->requireRow($id,true);
+            $stmt=$this->db->prepare('SELECT * FROM pm_it_templates WHERE pm_it_template_group_id=? FOR UPDATE');
+            $stmt->execute([$id]);$templates=$stmt->fetchAll(PDO::FETCH_ASSOC);
+            foreach($templates as $template){
+                $tid=(int)$template['pm_it_template_id'];
+                foreach(['SELECT pm_schedule_batch_id FROM pm_schedule_batches WHERE pm_it_template_id=? LIMIT 1 FOR UPDATE',
+                    'SELECT pm_record_it_id FROM pm_record_it WHERE pm_it_templates_id=? LIMIT 1 FOR UPDATE'] as $sql){
+                    $ref=$this->db->prepare($sql);$ref->execute([$tid]);
+                    if($ref->fetchColumn())throw new DomainException('ลบกลุ่มนี้ไม่ได้ เนื่องจากมีแผน PM หรือผลตรวจอ้างอิงอยู่ กรุณาปิดใช้งานผ่านปุ่มแก้ไขเพื่อเก็บประวัติ');
+                }
+                foreach($this->items->forTemplate($tid) as $item){
+                    $iid=(int)$item['pm_it_template_item_id'];
+                    if($this->items->hasResults($iid))throw new DomainException('ลบกลุ่มนี้ไม่ได้ เนื่องจากหัวข้อตรวจมีประวัติอ้างอิงอยู่');
+                    $this->items->delete($iid);$this->log('template_item',$iid,'delete',$item,[]);
+                }
+                $delete=$this->db->prepare('DELETE FROM pm_it_templates WHERE pm_it_template_id=?');$delete->execute([$tid]);
+                $this->log('template',$tid,'delete',$template,[]);
+            }
+            $delete=$this->db->prepare('DELETE FROM pm_it_template_groups WHERE pm_it_template_group_id=?');$delete->execute([$id]);
+            $this->log('template_group',$id,'delete',$old,[]);
         });
     }
     public function saveTemplate(array $data,int $id=0,int $source=0): int
@@ -127,7 +159,7 @@ final class PmITWorkflow
     {
         $this->manage();
         return $this->tx(function()use($data,$id) {
-            $template=self::integer($data,'pm_it_template_id');$this->draftTemplate($template);
+            $template=self::integer($data,'pm_it_template_id');$this->lockTemplate($template);
             $old=$id?$this->items->requireRow($id,true):null;
             if($old&&(int)$old['pm_it_template_id']!==$template)throw new DomainException('ย้ายหัวข้อตรวจไป Revision อื่นไม่ได้');
             $type=self::choice($data,'item_type',['checkbox','text','number','select','pass_fail']);
@@ -148,8 +180,25 @@ final class PmITWorkflow
     public function disableItem(int $id): void
     {
         $this->manage();$this->tx(function()use($id){
-            $old=$this->items->requireRow($id);$this->draftTemplate((int)$old['pm_it_template_id']);
+            $old=$this->items->requireRow($id);$this->lockTemplate((int)$old['pm_it_template_id']);
             $this->items->update($id,['is_active'=>0]);$this->log('template_item',$id,'disable',$old,['is_active'=>0]);
+        });
+    }
+    public function deleteItem(int $id): int
+    {
+        $this->manage();
+        return $this->tx(function()use($id){
+            $old=$this->items->requireRow($id);
+            $template=(int)$old['pm_it_template_id'];$this->lockTemplate($template);
+            $old=$this->items->requireRow($id,true);
+            // Preserve the foreign key of saved inspections; snapshots remain unchanged.
+            if($this->items->hasResults($id)){
+                $this->items->update($id,['is_active'=>0]);
+                $this->log('template_item',$id,'disable',$old,['is_active'=>0]);
+            }else{
+                $this->items->delete($id);$this->log('template_item',$id,'delete',$old,[]);
+            }
+            return $template;
         });
     }
     public function templateErrors(int $id): array
