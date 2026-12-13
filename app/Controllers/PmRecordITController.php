@@ -11,7 +11,27 @@ class PmRecordITController extends PmITController
     }
     public function show(int $id): void
     {
-        $this->read(fn() => $this->page('record', $this->wf()->record($id)));
+        $this->read(fn() => $this->page('record', $this->report($id)));
+    }
+    private function report(int $id): array
+    {
+        $bundle = $this->wf()->record($id);
+        $record = $bundle['record'];
+        $lookup = $this->wf()->devices;
+        $name = static function ($id) use ($lookup) {
+            if (!$id) return '';
+            try {
+                $u = $lookup->user((int)$id);
+                return trim($u['first_name'].' '.$u['last_name']);
+            } catch (DomainException $e) {
+                return 'ID '.$id;
+            }
+        };
+        $device = $lookup->device((int)$record['eq_device_id']);
+        $bundle['serial'] = trim($device['serial_number'] ?? '') ?: $record['device_code_snapshot'];
+        $bundle['inspector'] = $name($record['inspector_id']);
+        $bundle['manager'] = $name($record['approved_by']);
+        return $bundle;
     }
     public function submit(int $id): void
     {
@@ -28,19 +48,7 @@ class PmRecordITController extends PmITController
     public function exportRecord(int $id): void
     {
         $this->read(function () use ($id) {
-            $b = $this->wf()->record($id);
-            $ops = $b['operations'];
-            foreach ($ops as &$op) $op['pm_it_detail'] = PmOperation::issue($op);
-            unset($op);
-            $attachments = $b['attachments'];
-            foreach ($attachments as &$a) unset($a['file_path']);
-            unset($a);
-            $this->xlsx('pm-it-record-' . $id, [
-                'ผลตรวจ' => PmITReport::sheet([$b['record']]),
-                'Checklist' => PmITReport::sheet(PmITReport::answerRows($b['answers'])),
-                'งานแก้ไข' => PmITReport::sheet($ops),
-                'หลักฐาน' => PmITReport::sheet($attachments)
-            ]);
+            $this->downloadWorkbook('IT-F-005-PM-'.$id, PmITFormExport::build($this->report($id)));
         });
     }
 }

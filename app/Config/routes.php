@@ -116,6 +116,7 @@ return [
     'GET /login'   => ['AuthController', 'showLogin'],
     'POST /login'  => ['AuthController', 'login'],
     'POST /logout' => ['AuthController', 'logout', ['auth']],
+    'GET /profile' => ['UserController', 'profile', ['auth']],
     // Home
     'GET /'        => ['DashboardController', 'index', ['auth']],
     // Users

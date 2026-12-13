@@ -26,6 +26,19 @@ class Device extends Model
         'svp_department_name',
     ];
 
+    public function activeForUser(int $userId): array
+    {
+        return $this->query(
+            'SELECT dv.svp_device_id, dv.svp_device_name, dv.brand_name, dv.model_name,
+                    dv.serial_number, dv.location_name, dt.svp_device_type_name
+             FROM device dv
+             LEFT JOIN device_type dt ON dt.svp_device_type_id = dv.svp_device_type_id
+             WHERE dv.svp_user_id = ? AND dv.is_active = 1
+             ORDER BY dv.svp_device_name, dv.svp_device_id',
+            [$userId]
+        )->fetchAll();
+    }
+
     public function findByDeviceId(int $id): ?array
     {
         return $this->find($id, 'svp_device_id');

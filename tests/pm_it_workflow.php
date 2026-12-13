@@ -222,6 +222,33 @@ try {
     }
     ob_start();(new PmRecordITController())->exportRecord($rid);$export=ob_get_clean();
     check(substr($export,0,2)==='PK','record controller exports workbook');
+    $readForm = static function(string $bytes): array {
+        $tmp=tempnam(sys_get_temp_dir(),'pm-form-');
+        $path=$tmp.'.zip';
+        try {
+            file_put_contents($path,$bytes);
+            $zip=new PharData($path);
+            $book=new DOMDocument();
+            $book->loadXML($zip['xl/workbook.xml']->getContent(),LIBXML_NONET);
+            check($book->getElementsByTagName('sheet')->length===1 && !isset($zip['xl/worksheets/sheet2.xml']),'only one IT-F-005 form');
+            $xml=new DOMDocument();
+            $xml->loadXML($zip['xl/worksheets/sheet1.xml']->getContent(),LIBXML_NONET);
+            $cells=[];
+            foreach($xml->getElementsByTagName('c') as $c)$cells[$c->getAttribute('r')]=$c->textContent;
+            check($xml->getElementsByTagName('f')->length===0,'record text stays literal');
+            return [$cells,$book->getElementsByTagName('definedName')->item(0)->textContent];
+        } finally { unset($zip);unlink($path);unlink($tmp); }
+    };
+    [$cells,$area]=$readForm($export);
+    check($cells['C5']==='PC One' && $cells['C6']==='SN1' && $cells['C7']==='IT Test','IT-F-005 device header');
+    check($cells['G12']==='✓' && $cells['J12']==='✓' && $cells['I12']==='' && $cells['I13']==='✓','presence and inspection columns');
+    check($cells['G53']==='✓' && $cells['I53']==='✓' && $cells['B20']==='' && str_ends_with($area,'$L$79'),'corrective work, no sample entries, print area');
+    $large=$wf->record($rid)+['serial'=>'SN1','manager'=>'','inspector'=>'IT'];
+    $large['answers']=array_fill(0,40,$large['answers'][0]);
+    $large['answers'][]=array_replace($large['answers'][0],['section_snapshot'=>'Safety','topic_snapshot'=>'=Test']);
+    $large['operations']=array_fill(0,6,$large['operations'][0]);
+    [$cells,$area]=$readForm(PmITFormExport::build($large));
+    check($cells['J51']==='✓' && $cells['G59']==='✓' && str_contains($cells['B62'],'=Test') && str_ends_with($area,'$L$81'),'all overflow rows and safety section preserved');
     ob_start();(new PmAuditLogController())->exportAll();$export=ob_get_clean();
     check(substr($export,0,2)==='PK','full module controller exports workbook');
     $_POST=['_csrf'=>'invalid'];ob_start();(new Router($routes))->dispatch('POST','/pm-it/batches');$response=ob_get_clean();

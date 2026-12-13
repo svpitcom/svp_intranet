@@ -7,6 +7,7 @@ foreach ($navGroups as $items) {
     }
 }
 $roleNames = ['admin' => 'ผู้ดูแลระบบ', 'manager' => 'ผู้จัดการ', 'user' => 'ผู้ใช้งาน'];
+if ($currentPath === '/profile') $sectionName = 'โปรไฟล์ของฉัน';
 if (str_starts_with($currentPath, '/work/')) $sectionName = 'รายละเอียดงาน / คำขอ';
 ?>
 <header class="app-topbar">
@@ -34,6 +35,8 @@ if (str_starts_with($currentPath, '/work/')) $sectionName = 'รายละเ�
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end mt-2">
                     <li><span class="dropdown-header">บัญชีผู้ใช้งาน</span></li>
+                    <li><a class="dropdown-item" href="<?= APP_URL ?>/profile"><i class="bi bi-person-circle me-2" aria-hidden="true"></i>โปรไฟล์ของฉัน</a></li>
+                    <li><hr class="dropdown-divider"></li>
                     <li>
                         <form method="POST" action="<?= APP_URL ?>/logout">
                             <input type="hidden" name="_csrf" value="<?= htmlspecialchars(Session::csrfToken(), ENT_QUOTES, 'UTF-8') ?>">

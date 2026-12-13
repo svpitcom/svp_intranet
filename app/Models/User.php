@@ -14,6 +14,19 @@ class User extends Model
         'is_active',
     ];
 
+    public function profile(int $id): ?array
+    {
+        return $this->query(
+            'SELECT u.username, u.first_name, u.last_name, u.email, u.user_role,
+                    d.svp_department_name, p.position_name
+             FROM users u
+             LEFT JOIN department d ON d.svp_department_id = u.svp_department_id
+             LEFT JOIN position p ON p.svp_position_id = u.svp_position_id
+             WHERE u.svp_user_id = ? AND u.is_active = 1',
+            [$id]
+        )->fetch() ?: null;
+    }
+
     public function findByUsername(string $username): ?array
     {
         $row = $this->query(

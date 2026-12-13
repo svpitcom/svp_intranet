@@ -1,64 +1,97 @@
-<?php $section = 'records';
+<?php
+$section = 'records';
 require __DIR__ . '/nav.php';
-$id = (int)$record['pm_record_it_id']; ?>
-<section class="card border-0 shadow-sm mb-4">
-    <div class="card-body p-4">
-        <div class="d-flex flex-wrap gap-2 justify-content-between">
-            <div>
-                <h2 class="h4"><?= $e($record['record_no']) ?></h2><span class="badge bg-secondary"><?= $e(PmITView::label($record['status'])) ?></span>
-            </div><a class="btn btn-outline-success align-self-start" href="<?= APP_URL ?>/pm-it/records/<?= $id ?>/export">Export ผลตรวจ (.xlsx)</a>
-        </div>
-        <div class="row g-3 mt-1">
-            <div class="col-md-6"><strong><?= $e($record['device_name_snapshot']) ?></strong><br>รหัส <?= $e($record['device_code_snapshot']) ?> · <?= $e($record['device_type_snapshot']) ?><br>แผนก: <?= $e($record['department_snapshot'] ?: '—') ?></div>
-            <div class="col-md-6">วันที่ตรวจ <?= $e($record['inspection_date']) ?><br>Revision ที่ใช้ตรวจ: <strong><?= $e($record['template_revision_snapshot']) ?></strong><br>ผู้ตรวจ ID <?= (int)$record['inspector_id'] ?> · เวลา <?= $e($record['start_time']) ?> – <?= $e($record['end_time'] ?? '') ?></div>
-        </div>
-        <?php if ($rejection): ?><div class="alert alert-warning mt-3">ส่งกลับแก้ไข: <?= $e($rejection) ?></div><?php endif; ?>
-    </div>
-</section>
+$id = (int)$record['pm_record_it_id'];
+$groups = PmITFormExport::sections($answers);
+?>
+<style>
+.pm005 .card {width:100%;max-width:none}
+.pm005 .sheet {border:1px solid #aec3cd;border-radius:12px;overflow:hidden;background:white}
+.pm005 .sheet-head {display:grid;grid-template-columns:2fr 1fr 1fr;text-align:center}
+.pm005 .sheet-head>div {padding:1rem;border-bottom:1px solid #aec3cd;overflow-wrap:anywhere}
+.pm005 .sign {border-left:1px solid #aec3cd;display:flex;flex-direction:column;justify-content:center;gap:.5rem}
+.pm005 .meta {display:grid;grid-template-columns:1fr 1fr;text-align:left;gap:.5rem 1rem}
+.pm005 .grid {width:100%;table-layout:fixed;border-collapse:collapse}
+.pm005 .grid th,.pm005 .grid td {border:1px solid #bccfd7;padding:.65rem;vertical-align:middle;overflow-wrap:anywhere}
+.pm005 .grid th {background:#e7f2f4;color:#114956;text-align:center;font-size:.92rem}
+.pm005 .grid td {white-space:pre-line}
+.pm005 .grid td:last-child {white-space:normal}
+.pm005 .grid select,.pm005 .grid textarea,.pm005 .grid input {font-size:.94rem;padding:.5rem}
+.pm005 .grid select {padding-right:1.6rem;background-position:right .35rem center}
+.pm005 .grid tr:focus-within {background:#f3fafc}
+.pm005 .grid caption {caption-side:top;background:#135765;color:white;padding:.65rem 1rem}
+@media(max-width:1150px){
+.pm005 .sheet-head{grid-template-columns:1fr 1fr}
+.pm005 .meta,.pm005 .heading{grid-column:1/-1}
+.pm005 .grid,.pm005 .grid tbody,.pm005 .grid caption{display:block}
+.pm005 .grid thead,.pm005 .grid colgroup{display:none}
+.pm005 .grid tr{display:grid;grid-template-columns:1fr 1fr;border-bottom:3px solid #aec3cd}
+.pm005 .grid td{display:block;grid-column:1/-1}
+.pm005 .grid td:nth-child(5),.pm005 .grid td:nth-child(6){grid-column:auto}
+.pm005 .grid td:before{content:attr(data-label);display:block;color:#125765;font-size:.85rem;font-weight:600}
+}
+</style>
+<div class="pm005">
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <strong><?= $e($record['record_no']) ?></strong>
+    <span class="badge bg-secondary"><?= $e(PmITView::label($record['status'])) ?></span>
+    <a class="btn btn-outline-success ms-auto" href="<?= APP_URL ?>/pm-it/records/<?= $id ?>/export">Export IT-F-005 (.xlsx)</a>
+</div>
+<?php if ($rejection): ?><div class="alert alert-warning">ส่งกลับแก้ไข <?= $e($rejection) ?></div><?php endif; ?>
 <form method="post" action="<?= APP_URL ?>/pm-it/records/<?= $id ?>/items">
     <?= $csrf ?><input type="hidden" name="etag" value="<?= $e($etag) ?>">
-    <section class="card border-0 shadow-sm mb-4">
-        <div class="card-body p-4">
-            <h3 class="h5">ผลตรวจ Checklist</h3>
-            <p class="text-muted small">ข้อมูลหัวข้อตรวจบันทึกไว้ ณ วันที่เปิดงาน · N/A และผลไม่ผ่านต้องระบุเหตุผล</p>
-            <?php foreach ($answers as $i):
-                $iid = (int)$i['pm_record_items_id'];
-                $p = PmRecordItem::payload($i);
-                $a = $old['answers'][$iid] ?? [];
-                $result = $a['result'] ?? ($p['answered'] ? $i['result'] : '');
-                $value = $a['value'] ?? $p['value'];
-                $presence = $a['presence_status'] ?? $i['presence_status'];
-                $remark = $a['remark'] ?? $i['remark'];
-            ?>
-                <fieldset class="border rounded-3 p-3 mb-3" <?= !$editable ? 'disabled' : '' ?>>
-                    <legend class="float-none w-auto px-2 fs-6"><?= $e(($p['sequence'] ?? '') . ' · ' . $i['section_snapshot']) ?></legend>
-                    <div class="fw-semibold"><?= $e($i['topic_snapshot']) ?> <?= !empty($p['required']) ? '<span class="text-danger">* บังคับตรวจ</span>' : '' ?></div>
-                    <div class="row my-2">
-                        <div class="col-md-6"><small class="text-muted">วิธีตรวจ</small>
-                            <div><?= nl2br($e($i['method_snapshot'])) ?></div>
-                        </div>
-                        <div class="col-md-6"><small class="text-muted">เกณฑ์มาตรฐาน</small>
-                            <div><?= nl2br($e($i['standard_snapshot'])) ?></div>
-                        </div>
-                    </div>
-                    <div class="row g-3">
-                        <div class="col-md-3"><label class="form-label" for="presence-<?= $iid ?>">พบรายการ</label><select id="presence-<?= $iid ?>" class="form-select" name="answers[<?= $iid ?>][presence_status]">
-                                <option value="present" <?= $presence === 'present' ? 'selected' : '' ?>>พบ</option>
-                                <option value="absent" <?= $presence === 'absent' ? 'selected' : '' ?>>ไม่พบ</option>
-                            </select></div>
-                        <div class="col-md-3"><label class="form-label" for="result-<?= $iid ?>">ผลตรวจ</label><select id="result-<?= $iid ?>" class="form-select" name="answers[<?= $iid ?>][result]">
-                                <option value="">ยังไม่ได้ตรวจ</option><?php foreach (['normal' => 'ผ่าน', 'abnormal' => 'ไม่ผ่าน', 'na' => 'N/A'] as $k => $label): ?><option value="<?= $k ?>" <?= $result === $k ? 'selected' : '' ?>><?= $label ?></option><?php endforeach; ?>
-                            </select></div>
-                        <?php if ($p['type'] !== 'pass_fail'): ?><div class="col-md-6"><label class="form-label" for="value-<?= $iid ?>">ค่าที่ตรวจพบ</label>
+    <section class="sheet mb-4">
+        <div class="sheet-head">
+            <div class="heading" style="grid-column:1/-1"><h2 class="h4 mb-1"><?= $e(PmInspection::TITLE) ?></h2>SV POLYMER CO., LTD.</div>
+            <div class="meta">
+                <span>ชื่อเครื่องคอมพิวเตอร์</span><strong><?= $e($record['device_name_snapshot']) ?></strong>
+                <span>หมายเลขเครื่อง</span><strong><?= $e($serial ?? $record['device_code_snapshot']) ?></strong>
+                <span>แผนก / ฝ่าย</span><strong><?= $e($record['department_snapshot'] ?: '—') ?></strong>
+                <span>วันที่ตรวจสอบ</span><strong><?= $e(date('d/m/Y',strtotime($record['inspection_date']))) ?></strong>
+                <span>ประเภท / Revision</span><strong><?= $e($record['device_type_snapshot'].' · '.$record['template_revision_snapshot']) ?></strong>
+            </div>
+            <div class="sign">ผู้จัดการแผนกไอที<strong><?= $e(($manager ?? '') ?: '—') ?></strong><small>IT MGR.</small></div>
+            <div class="sign">ผู้รับผิดชอบการตรวจสอบ<strong><?= $e($inspector ?? $record['inspector_id']) ?></strong><small>IT</small></div>
+        </div>
+        <div class="px-3 py-2">เวลาตรวจ <?= $e($record['start_time']) ?> – <?= $e($record['end_time'] ?? '—') ?> น. · รวม <?= $e($record['total_minutes'] ?? '—') ?> นาที</div>
+        <div class="px-3 pb-3 small text-muted">* บังคับตรวจ · หากผิดปกติหรือเลือก N/A ให้ระบุเหตุผล · Excel ใช้ผลที่บันทึกแล้ว</div>
+        <fieldset <?= !$editable ? 'disabled' : '' ?>>
+        <?php foreach ($groups as $kind=>$items): if (!$items) continue; ?>
+        <table class="grid">
+        <caption><?= $kind==='safety'?'รายละเอียดการตรวจสอบด้านความปลอดภัย':'ผลตรวจ Checklist' ?></caption>
+        <colgroup><?php foreach ([5,17,16,16,11,14,21] as $width): ?><col style="width:<?= $width ?>%"><?php endforeach; ?></colgroup>
+        <thead><tr><th>NO.</th><th>หัวข้อที่ทำการตรวจสอบ</th><th>วิธีการตรวจสอบ</th><th>มาตรฐาน</th><th>สถานะ</th><th>ผลการตรวจสอบ</th><th>รายละเอียด</th></tr></thead>
+        <tbody>
+        <?php foreach ($items as $index=>$i):
+            $iid = (int)$i['pm_record_items_id'];
+            $p = PmRecordItem::payload($i);
+            $a = $old['answers'][$iid] ?? [];
+            $result = $a['result'] ?? ($p['answered'] ? $i['result'] : '');
+            $value = $a['value'] ?? $p['value'];
+            $presence = $a['presence_status'] ?? $i['presence_status'];
+            $remark = $a['remark'] ?? $i['remark'];
+        ?>
+        <tr>
+            <td data-label="ลำดับ" class="text-center"><?= (int)($p['sequence'] ?? $index+1) ?></td>
+            <td data-label="หัวข้อ"><small class="text-muted d-block"><?= $e($i['section_snapshot']) ?></small><strong><?= $e($i['topic_snapshot']) ?></strong><?= $p['required']?'<span class="text-danger"> *</span>':'' ?></td>
+            <td data-label="วิธีการตรวจสอบ"><?= $e($i['method_snapshot']) ?></td>
+            <td data-label="มาตรฐาน"><?= $e($i['standard_snapshot']) ?></td>
+            <td data-label="สถานะ"><select aria-label="สถานะ <?= $iid ?>" class="form-select" name="answers[<?= $iid ?>][presence_status]"><option value="present" <?= $presence==='present'?'selected':'' ?>>มี</option><option value="absent" <?= $presence==='absent'?'selected':'' ?>>ไม่มี</option></select></td>
+            <td data-label="ผลการตรวจสอบ"><select aria-label="ผลตรวจ <?= $iid ?>" class="form-select" name="answers[<?= $iid ?>][result]"><option value="">ยังไม่ตรวจ</option><?php foreach (['normal'=>'ปกติ','abnormal'=>'ผิดปกติ','na'=>'N/A'] as $key=>$label): ?><option value="<?= $key ?>" <?= $result===$key?'selected':'' ?>><?= $label ?></option><?php endforeach; ?></select></td>
+            <td data-label="รายละเอียด"><?php if ($p['type'] !== 'pass_fail'): ?><div class="mb-2"><label class="form-label" for="value-<?= $iid ?>">ค่าที่ตรวจพบ</label>
                                 <?php if (in_array($p['type'], ['select', 'checkbox'], true)): ?><select id="value-<?= $iid ?>" class="form-select" name="answers[<?= $iid ?>][value]">
                                         <option value="">— เลือก —</option><?php $choices = $p['type'] === 'checkbox' ? ['yes' => 'ทำแล้ว', 'no' => 'ยังไม่ทำ'] : array_combine($p['options'], $p['options']);
                                                                             foreach ($choices as $k => $label): ?><option value="<?= $e($k) ?>" <?= (string)$value === (string)$k ? 'selected' : '' ?>><?= $e($label) ?></option><?php endforeach; ?>
                                     </select>
                                 <?php else: ?><input id="value-<?= $iid ?>" class="form-control" type="<?= $p['type'] === 'number' ? 'number' : 'text' ?>" <?= $p['type'] === 'number' ? 'step="any"' : '' ?> name="answers[<?= $iid ?>][value]" value="<?= $e($value) ?>" maxlength="10000"><?php endif; ?></div><?php endif; ?>
-                        <div class="col-12"><label class="form-label" for="remark-<?= $iid ?>">รายละเอียด / เหตุผล</label><textarea id="remark-<?= $iid ?>" class="form-control" name="answers[<?= $iid ?>][remark]" rows="2" maxlength="10000"><?= $e($remark) ?></textarea></div>
-                    </div>
-                </fieldset>
-            <?php endforeach; ?>
+            <textarea class="form-control" aria-label="รายละเอียดหรือเหตุผล <?= $iid ?>" placeholder="รายละเอียด / เหตุผล" name="answers[<?= $iid ?>][remark]" rows="2" maxlength="10000"><?= $e($remark) ?></textarea></td>
+        </tr>
+        <?php endforeach; ?>
+        </tbody></table>
+        <?php endforeach; ?>
+        </fieldset>
+        <div class="p-3">
+            <?php if (!$editable): ?>ผู้ใช้งานรับทราบ <?= $e($record['user_acknowledged_by'] ?: '—') ?><?php endif; ?>
             <?php if ($editable): ?>
                 <label class="form-label" for="acknowledged">ผู้รับทราบผล (ถ้ามี)</label><input class="form-control mb-3" id="acknowledged" name="user_acknowledged_by" maxlength="150" value="<?= $e($old['user_acknowledged_by'] ?? $record['user_acknowledged_by'] ?? '') ?>">
                 <div class="d-flex flex-wrap gap-2"><button class="btn btn-primary">บันทึกฉบับร่าง</button><button class="btn btn-success" formaction="<?= APP_URL ?>/pm-it/records/<?= $id ?>/submit" onclick="return confirm('ส่งผลตรวจเพื่ออนุมัติปิดงานหรือไม่?')">ส่งผลตรวจ / ขอปิดงาน</button></div>
@@ -113,3 +146,5 @@ $id = (int)$record['pm_record_it_id']; ?>
             <form method="post" class="mt-3" action="<?= APP_URL ?>/pm-it/records/<?= $id ?>/reject"><?= $csrf ?><label for="reject-reason" class="form-label">เหตุผลส่งกลับแก้ไข</label><textarea id="reject-reason" name="reason" required maxlength="3000" class="form-control mb-2"></textarea><button class="btn btn-outline-danger">ส่งกลับแก้ไข</button></form>
         </div>
     </section><?php endif; ?>
+<div class="d-flex flex-wrap justify-content-between small text-muted"><span>Control Copy Lay Out · IT</span><span><?= $e(PmInspection::REVISION) ?></span></div>
+</div>

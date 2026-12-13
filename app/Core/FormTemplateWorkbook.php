@@ -24,6 +24,9 @@ final class FormTemplateWorkbook
             $doc->loadXML($zip['xl/worksheets/sheet1.xml']->getContent(), LIBXML_NONET);
             $xp = new DOMXPath($doc);
             $xp->registerNamespace('x', $ns);
+            if (isset($layout['prepare'])) {
+                $layout['prepare']($xp, $zip);
+            }
             // Explicit, server-owned layout fixes for unmerged blank input areas in source forms.
             foreach ($layout['cells'] ?? [] as $ref => $styleRef) {
                 if (!preg_match('/^([A-Z]+)([1-9]\d*)$/D', $ref, $parts)) throw new LogicException('Invalid layout cell');

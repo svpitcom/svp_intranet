@@ -266,6 +266,25 @@ textarea {
   color: var(--ink);
   border-radius: 9px;
 }
+.my-profile {
+  overflow-wrap: anywhere;
+}
+.my-profile .profile-band {
+  background: #13344e;
+  color: #d9edff;
+}
+.my-profile .profile-initial {
+  display: grid;
+  place-items: center;
+  flex: 0 0 4rem;
+  height: 4rem;
+  border-radius: 50%;
+  background: #e4f2ff;
+  color: #145c93;
+  font-size: 1.75rem;
+  font-weight: 600;
+}
+
 .user-avatar,
 .user-avatar-sm {
   display: inline-flex;

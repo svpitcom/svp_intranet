@@ -15,6 +15,7 @@ final class DccWorkspace
             'GET /login',
             'POST /login',
             'POST /logout',
+            'GET /profile',
             'GET /users',
             'GET /users/search',
             'GET /tickets',

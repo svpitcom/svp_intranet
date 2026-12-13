@@ -1,6 +1,21 @@
 <?php
 class UserController extends Controller
 {
+    public function profile(): void
+    {
+        $id = (int)$this->currentUser()['svp_user_id'];
+        $profile = (new User())->profile($id);
+        if (!$profile) {
+            Session::remove('user');
+            $this->redirect('/login');
+            return;
+        }
+        $devices = (new Device())->activeForUser($id);
+        $today = Portal::today();
+        $maintenance = $devices ? (new ProfileMaintenance())->forUser($id, $today) : [];
+        $this->view('users/profile', compact('profile', 'devices', 'maintenance', 'today'));
+    }
+
     public function index(): void
     {
         $perPage = 10;

@@ -77,7 +77,10 @@ abstract class PmITController extends Controller
     }
     protected function xlsx(string $name, array $sheets): void
     {
-        $bytes = PmITWorkbook::build($sheets);
+        $this->downloadWorkbook($name, PmITWorkbook::build($sheets));
+    }
+    protected function downloadWorkbook(string $name, string $bytes): void
+    {
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         header('Content-Disposition: attachment; filename="' . $name . '-' . date('Ymd') . '.xlsx"');
         header('Content-Length: ' . strlen($bytes));
