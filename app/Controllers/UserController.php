@@ -1,6 +1,42 @@
 <?php
 class UserController extends Controller
 {
+    private function persist(?int $id, array $data, string $fallback, bool $delete = false): void
+    {
+        try {
+            UserPhotos::save($id, $data, $delete);
+        } catch (Throwable $e) {
+            $message = 'บันทึกข้อมูลผู้ใช้ไม่สำเร็จ กรุณาลองอีกครั้ง';
+            if ($e instanceof DomainException || get_class($e) === RuntimeException::class) $message = $e->getMessage();
+            else error_log('User save failed: ' . $e->getCode());
+            Session::flash('error', $message);
+            $this->redirect($fallback);
+        }
+    }
+
+    public function savePhotos(): void
+    {
+        $this->persist((int)$this->currentUser()['svp_user_id'], [], '/profile');
+        Session::flash('success', 'บันทึกรูปภาพเรียบร้อยแล้ว');
+        $this->redirect('/profile');
+    }
+
+    public function photo(string $id, string $slot): void
+    {
+        $user = (new User())->findById((int)$id);
+        if (!$user || !in_array($slot, ['1','2','3'], true)
+            || !UserPhotos::canView($this->currentUser(), $user, (int)$slot)
+            || !($path = FileUploader::resolveImage(UserPhotos::FOLDER, $user["photo_$slot"]))) {
+            http_response_code(404);
+            return;
+        }
+        session_write_close();
+        header('Cache-Control: private, no-store');
+        header('X-Content-Type-Options: nosniff');
+        header('Content-Type: ' . FileUploader::imageInfo($path)['mime']);
+        readfile($path);
+    }
+
     public function profile(): void
     {
         $id = (int)$this->currentUser()['svp_user_id'];
@@ -85,7 +121,7 @@ class UserController extends Controller
             $this->redirect('/users/create');
         }
 
-        (new User())->insert([
+        $this->persist(null, [
             'username'          => $this->input('username'),
             'password'          => password_hash($this->input('password'), PASSWORD_BCRYPT),
             'first_name'        => $this->input('first_name'),
@@ -95,7 +131,7 @@ class UserController extends Controller
             'svp_department_id' => $this->input('svp_department_id') ?: null,
             'user_role'         => $this->input('user_role', 'user'),
             'is_active'         => 1,
-        ]);
+        ], '/users/create');
 
         Session::flash('success', 'เพิ่มผู้ใช้เรียบร้อยแล้ว');
         $this->redirect('/users');
@@ -146,7 +182,7 @@ class UserController extends Controller
         $newPassword = $this->input('password');
         if ($newPassword) $data['password'] = password_hash($newPassword, PASSWORD_BCRYPT);
 
-        (new User())->update($id, $data, 'svp_user_id');
+        $this->persist($id, $data, "/users/{$id}/edit");
 
         Session::flash('success', 'บันทึกการแก้ไขเรียบร้อยแล้ว');
         $this->redirect('/users');
@@ -162,7 +198,7 @@ class UserController extends Controller
             $this->redirect('/users');
         }
 
-        (new User())->delete($id, 'svp_user_id');
+        $this->persist($id, [], '/users', true);
         Session::flash('success', 'ลบผู้ใช้เรียบร้อยแล้ว');
         $this->redirect('/users');
     }

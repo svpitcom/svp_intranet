@@ -8,7 +8,7 @@ $pmDate = static fn(string $date) => (new DateTimeImmutable($date))->format('d/m
     <h1 class="h3 mb-4">โปรไฟล์ของฉัน</h1>
     <section class="card-modern mb-4 overflow-hidden" aria-labelledby="profile-name">
         <div class="profile-band d-flex align-items-center gap-3 p-3 p-md-4">
-            <span class="profile-initial" aria-hidden="true"><?= $display(mb_substr($name, 0, 1)) ?></span>
+            <span class="profile-initial overflow-hidden" aria-hidden="true"><?php if ($mainPhoto = UserPhotos::primary($profile)): ?><img src="<?= UserPhotos::url($profile, $mainPhoto) ?>" class="w-100 h-100" style="object-fit:cover" alt=""><?php else: ?><?= $display(mb_substr($name, 0, 1)) ?><?php endif; ?></span>
             <div>
                 <h2 id="profile-name" class="h4 text-white mb-1"><?= $display($name) ?></h2>
                 <span><?= $display($profile['username']) ?> · <?= $display($role) ?></span>
@@ -23,6 +23,11 @@ $pmDate = static fn(string $date) => (new DateTimeImmutable($date))->format('d/m
             <?php endforeach; ?>
         </dl>
     </section>
+    <form class="card-modern p-3 p-md-4 mb-4" method="post" enctype="multipart/form-data" action="<?= APP_URL ?>/profile/photos">
+        <input type="hidden" name="_csrf" value="<?= Portal::esc(Session::csrfToken()) ?>">
+        <?php $photoUser = $profile; require __DIR__ . '/_photos.php'; ?>
+        <button class="btn btn-primary" type="submit">บันทึกรูปภาพ</button>
+    </form>
     <section class="card-modern overflow-hidden" aria-labelledby="profile-devices">
         <div class="d-flex align-items-center flex-wrap gap-2 p-3 p-md-4">
             <h2 class="h5 mb-0" id="profile-devices">อุปกรณ์ที่กำลังใช้งาน</h2>

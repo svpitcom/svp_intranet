@@ -30,7 +30,7 @@ if (str_starts_with($currentPath, '/work/')) $sectionName = 'รายละเ�
             </a>
             <div class="dropdown">
                 <button class="user-menu-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="เมนูบัญชีผู้ใช้">
-                    <span class="user-avatar"><?= htmlspecialchars(mb_substr($navUser['first_name'], 0, 1)) ?></span>
+                    <span class="user-avatar overflow-hidden"><?php if ($mainPhoto = UserPhotos::primary($navUser)): ?><img class="w-100 h-100" style="object-fit:cover" src="<?= UserPhotos::url($navUser, $mainPhoto) ?>" alt=""><?php else: ?><?= htmlspecialchars(mb_substr($navUser['first_name'], 0, 1)) ?><?php endif; ?></span>
                     <span class="user-identity"><strong><?= htmlspecialchars($navUser['first_name'] . ' ' . $navUser['last_name']) ?></strong><small><?= $roleNames[$navUser['user_role']] ?? 'ผู้ใช้งาน' ?></small></span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end mt-2">

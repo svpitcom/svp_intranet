@@ -117,6 +117,8 @@ return [
     'POST /login'  => ['AuthController', 'login'],
     'POST /logout' => ['AuthController', 'logout', ['auth']],
     'GET /profile' => ['UserController', 'profile', ['auth']],
+    'POST /profile/photos' => ['UserController', 'savePhotos', ['auth']],
+    'GET /users/{id}/photos/{slot}' => ['UserController', 'photo', ['auth']],
     // Home
     'GET /'        => ['DashboardController', 'index', ['auth']],
     // Users

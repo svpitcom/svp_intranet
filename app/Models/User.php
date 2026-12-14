@@ -17,7 +17,7 @@ class User extends Model
     public function profile(int $id): ?array
     {
         return $this->query(
-            'SELECT u.username, u.first_name, u.last_name, u.email, u.user_role,
+            'SELECT u.svp_user_id, u.photo_1, u.photo_2, u.photo_3, u.username, u.first_name, u.last_name, u.email, u.user_role,
                     d.svp_department_name, p.position_name
              FROM users u
              LEFT JOIN department d ON d.svp_department_id = u.svp_department_id
@@ -86,7 +86,7 @@ class User extends Model
         };
 
         $sql = "SELECT u.svp_user_id, u.username, u.first_name, u.last_name, u.email,
-                   u.user_role, u.is_active,
+                   u.user_role, u.is_active, u.photo_1, u.photo_2, u.photo_3,
                    d.svp_department_name, p.position_name
             FROM users u
             LEFT JOIN department d ON d.svp_department_id = u.svp_department_id

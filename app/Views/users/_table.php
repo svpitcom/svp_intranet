@@ -38,8 +38,12 @@ function userSortLink(string $column, string $label, string $sort, string $dir, 
                 <tr>
                     <td>
                         <div class="d-flex align-items-center gap-2">
-                            <span class="user-avatar-sm">
-                                <?= strtoupper(mb_substr($u['first_name'], 0, 1)) ?>
+                            <span class="user-avatar-sm overflow-hidden">
+                                <?php if ($mainPhoto = UserPhotos::primary($u)): ?>
+                                    <img loading="lazy" class="w-100 h-100" style="object-fit:cover" src="<?= UserPhotos::url($u, $mainPhoto) ?>" alt="">
+                                <?php else: ?>
+                                    <?= htmlspecialchars(strtoupper(mb_substr($u['first_name'], 0, 1))) ?>
+                                <?php endif; ?>
                             </span>
                             <span class="fw-medium"><?= htmlspecialchars($u['first_name'] . ' ' . $u['last_name']) ?></span>
                         </div>

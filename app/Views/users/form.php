@@ -4,7 +4,7 @@
     <span class="text-muted small"><?= $isEdit ? 'แก้ไขข้อมูลบัญชีผู้ใช้งาน' : 'กรอกข้อมูลเพื่อสร้างบัญชีผู้ใช้งานใหม่' ?></span>
 </div>
 
-<form method="POST"
+<form method="POST" enctype="multipart/form-data"
     action="<?= APP_URL ?><?= $isEdit ? '/users/' . $user['svp_user_id'] . '/edit' : '/users/create' ?>"
     class="form-card" style="max-width: 680px;">
 
@@ -22,6 +22,7 @@
         </div>
     </div>
 
+    <?php $photoUser = $user ?? []; require __DIR__ . '/_photos.php'; ?>
     <div class="form-section">
         <div class="section-label"><i class="bi bi-shield-lock-fill"></i> ข้อมูลบัญชี</div>
         <div class="mb-3">
