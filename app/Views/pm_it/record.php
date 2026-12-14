@@ -47,13 +47,56 @@ $groups = PmITFormExport::sections($answers);
                 <span>ชื่อเครื่องคอมพิวเตอร์</span><strong><?= $e($record['device_name_snapshot']) ?></strong>
                 <span>หมายเลขเครื่อง</span><strong><?= $e($serial ?? $record['device_code_snapshot']) ?></strong>
                 <span>แผนก / ฝ่าย</span><strong><?= $e($record['department_snapshot'] ?: '—') ?></strong>
+                <?php if (!$editable): ?>
                 <span>วันที่ตรวจสอบ</span><strong><?= $e(date('d/m/Y',strtotime($record['inspection_date']))) ?></strong>
+                <?php endif; ?>
                 <span>ประเภท / Revision</span><strong><?= $e($record['device_type_snapshot'].' · '.$record['template_revision_snapshot']) ?></strong>
             </div>
             <div class="sign">ผู้จัดการแผนกไอที<strong><?= $e(($manager ?? '') ?: '—') ?></strong><small>IT MGR.</small></div>
             <div class="sign">ผู้รับผิดชอบการตรวจสอบ<strong><?= $e($inspector ?? $record['inspector_id']) ?></strong><small>IT</small></div>
         </div>
+        <?php if ($editable): ?>
+        <div class="p-3" id="inspection-times">
+            <div class="d-flex flex-wrap align-items-end gap-3">
+                <label>วันที่ตรวจสอบ
+                    <input class="form-control mt-1" type="date" name="inspection_date" required min="1000-01-01" max="<?= date('Y-m-d') ?>" value="<?= $e($record['inspection_date']) ?>">
+                </label>
+                <label>เวลาเริ่มตรวจ
+                    <input class="form-control mt-1" type="time" step="1" name="start_time" required value="<?= $e($record['start_time']) ?>">
+                </label>
+                <label>เวลาสิ้นสุด
+                    <input class="form-control mt-1" type="time" step="1" name="end_time" value="<?= $e($record['end_time'] ?? '') ?>">
+                </label>
+                <output class="py-2 fw-bold text-primary"></output>
+            </div>
+            <div class="small text-muted mt-2">ลงผลย้อนหลังให้ระบุเวลาเริ่มและสิ้นสุดในวันเดียวกัน หากตรวจวันนี้และเว้นเวลาสิ้นสุดไว้ ระบบจะใช้เวลาที่ส่งผลตรวจ</div>
+        </div>
+        <script>
+        (() => {
+            const panel = document.getElementById('inspection-times');
+            const {inspection_date: day, start_time: start, end_time: end} = panel.closest('form').elements;
+            const refresh = () => {
+                const duration = end.valueAsNumber - start.valueAsNumber;
+                end.setCustomValidity(duration < 0 ? 'เวลาสิ้นสุดต้องไม่ก่อนเวลาเริ่มตรวจ' : '');
+                panel.querySelector('output').textContent = duration >= 0
+                    ? 'รวม ' + Math.floor(duration / 60000) + ' นาที'
+                    : duration < 0 ? 'กรุณาตรวจสอบเวลา' : 'รวม — นาที';
+            };
+            panel.addEventListener('input', refresh);
+            day.form.addEventListener('submit', event => {
+                if (event.submitter?.hasAttribute('formaction') && day.value < day.max && !end.value) {
+                    event.preventDefault();
+                    end.setCustomValidity('กรุณาระบุเวลาสิ้นสุดสำหรับผลตรวจย้อนหลัง');
+                    end.reportValidity();
+                    end.setCustomValidity('');
+                }
+            });
+            refresh();
+        })();
+        </script>
+        <?php else: ?>
         <div class="px-3 py-2">เวลาตรวจ <?= $e($record['start_time']) ?> – <?= $e($record['end_time'] ?? '—') ?> น. · รวม <?= $e($record['total_minutes'] ?? '—') ?> นาที</div>
+        <?php endif; ?>
         <div class="px-3 pb-3 small text-muted">* บังคับตรวจ · หากผิดปกติหรือเลือก N/A ให้ระบุเหตุผล · Excel ใช้ผลที่บันทึกแล้ว</div>
         <fieldset <?= !$editable ? 'disabled' : '' ?>>
         <?php foreach ($groups as $kind=>$items): if (!$items) continue; ?>

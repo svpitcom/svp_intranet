@@ -502,6 +502,35 @@ final class PmITWorkflow
         $bundle['rejection'] = $r['status'] === 'rejected' ? $this->audit->rejection($id) : '';
         return $bundle;
     }
+    private static function inspectionTimes(array $data, array $old, bool $submit): array
+    {
+        $input = $data + $old;
+        $date = self::date($input, 'inspection_date');
+        $start = self::str($input, 'start_time', 8);
+        $end = self::str($input, 'end_time', 8, false);
+        $now = new DateTimeImmutable();
+        $today = $now->format('Y-m-d');
+        if ($date > $today) throw new DomainException('วันที่ตรวจสอบต้องไม่เกินวันนี้');
+        if ($submit && $end === '') {
+            if ($date !== $today) throw new DomainException('กรุณาระบุเวลาสิ้นสุดสำหรับผลตรวจย้อนหลัง');
+            $end = $now->format('H:i:s');
+        }
+        foreach ([$start, $end] as $time) {
+            if ($time !== '' && !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/D', $time)) {
+                throw new DomainException('กรุณาระบุเวลาตรวจให้ถูกต้อง');
+            }
+        }
+        $from = new DateTimeImmutable("$date $start");
+        $to = $end === '' ? null : new DateTimeImmutable("$date $end");
+        if ($from > $now || ($to && $to > $now)) throw new DomainException('เวลาตรวจต้องไม่อยู่ในอนาคต');
+        if ($to && $to < $from) throw new DomainException('เวลาสิ้นสุดต้องไม่ก่อนเวลาเริ่มตรวจในวันเดียวกัน');
+        return [
+            'inspection_date' => $date,
+            'start_time' => $from->format('H:i:s'),
+            'end_time' => $to?->format('H:i:s'),
+            'total_minutes' => $to ? intdiv($to->getTimestamp() - $from->getTimestamp(), 60) : null,
+        ];
+    }
     public function saveAnswers(int $id, array $data, bool $submit = false): void
     {
         $this->tx(function () use ($id, $data, $submit) {
@@ -510,6 +539,7 @@ final class PmITWorkflow
             $bundle = $this->record($id, $notify);
             if ($notify && !$bundle['recipient']) throw new DomainException('ไม่พบผู้ใช้งานเครื่องที่เปิดใช้งาน กรุณาตรวจทะเบียนอุปกรณ์');
             if (!hash_equals($bundle['etag'], self::str($data, 'etag', 64))) throw new DomainException('ข้อมูลถูกเปลี่ยนแล้ว กรุณาตรวจข้อมูลล่าสุดก่อนบันทึกอีกครั้ง', 409);
+            $times = self::inspectionTimes($data, $old, $submit);
             $incoming = $data['answers'] ?? [];
             if (!is_array($incoming)) throw new DomainException('รูปแบบคำตอบไม่ถูกต้อง');
             $known = array_map('strval', array_column($bundle['answers'], 'pm_record_items_id'));
@@ -562,24 +592,17 @@ final class PmITWorkflow
                     }
                 }
             }
-            $this->records->update($id, ['user_acknowledged_by' => self::str($data, 'user_acknowledged_by', 150, false) ?: null]);
             if ($submit) {
                 foreach ($this->operations->forRecord($id) as $op) if ($op['status'] !== 'completed' || $op['result'] !== 'normal') throw new DomainException('ยังมีงานแก้ไขไม่เสร็จหรือผลแก้ไขไม่ผ่าน กรุณาบันทึกฉบับร่างแล้วจัดการงานแก้ไขก่อน');
                 if ($this->operations->forRecord($id) && !$this->attachments->forRecord($id)) throw new DomainException('กรุณาแนบหลักฐานการแก้ไขก่อนส่งตรวจ');
-                $schedule = $this->schedules->requireRow((int)$old['pm_schedule_it_id']);
-                $minutes = max(0, (int)floor((time() - strtotime($schedule['started_at'] ?? ($old['inspection_date'] . ' ' . $old['start_time']))) / 60));
-                $this->records->update($id, [
-                    'status' => 'submitted',
-                    'end_time' => date('H:i:s'),
-                    'total_minutes' => $minutes,
-                    'user_acknowledged_by' => self::str($data, 'user_acknowledged_by', 150, false) ?: null
-                ]);
+                $times['status'] = 'submitted';
             }
+            $this->records->update($id, $times + ['user_acknowledged_by' => self::str($data, 'user_acknowledged_by', 150, false) ?: null]);
             $after = ['record' => $this->records->requireRow($id), 'answers' => $this->answers->forRecord($id)];
             if ($notify) {
                 $after['notified_user_id'] = (int)$bundle['recipient']['svp_user_id'];
                 $message = sprintf('ผล PM %s วันที่ %s · ผ่าน %d · ไม่ผ่าน %d · N/A %d · ยังไม่ตรวจ %d · รออนุมัติปิดงาน · %s',
-                    mb_substr($old['device_name_snapshot'], 0, 90), date('d/m/Y', strtotime($old['inspection_date'])),
+                    mb_substr($old['device_name_snapshot'], 0, 90), date('d/m/Y', strtotime($times['inspection_date'])),
                     $counts['normal'], $counts['abnormal'], $counts['na'], $counts[''], $old['record_no']);
                 // A standalone summary has no work item or IT-only link.
                 $this->db->prepare('INSERT INTO portal_notifications(user_id,work_id,message,created_at,pm_record_id) VALUES (?,0,?,?,?)')

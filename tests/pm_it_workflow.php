@@ -115,14 +115,24 @@ try {
     $aid=$inspector->attach($rid,['file_name'=>'evidence.pdf','file_path'=>str_repeat('a',48).'.pdf','mime_type'=>'application/pdf','file_size'=>12]);
     check($aid>0,'evidence metadata persisted');
     $notifyPost=['etag'=>$wf->record($rid)['etag'],'answers'=>$inputs,'notify_owner'=>'1'];
-    $inspector->saveAnswers($rid,$notifyPost);
+    $history=['inspection_date'=>$yesterday,'start_time'=>'09:15','end_time'=>'10:30'];
+    foreach (['inspection_date'=>$tomorrow,'start_time'=>'25:01','end_time'=>'08:59'] as $field=>$badTime) {
+        denied(fn()=>$inspector->saveAnswers($rid,[$field=>$badTime]+$history+$notifyPost),'reject invalid inspection '.$field);
+    }
+    denied(fn()=>$inspector->saveAnswers($rid,['end_time'=>'']+$history+$notifyPost,true),'historical submission needs end time');
+    $inspector->saveAnswers($rid,$history+$notifyPost);
+    $draft=$wf->records->requireRow($rid);
+    check($draft['inspection_date']===$yesterday && (int)$draft['total_minutes']===75,'draft stores historical time');
     $notifyPost['etag']=$wf->record($rid)['etag'];
     $db->exec('UPDATE device SET svp_user_id=3 WHERE svp_device_id=1');
     denied(fn()=>$inspector->saveAnswers($rid,$notifyPost,true),'changed device owner requires refresh');
     check(!$db->query('SELECT COUNT(*) FROM portal_notifications')->fetchColumn(),'draft and stale submission do not notify');
     $notifyPost['etag']=$wf->record($rid)['etag'];
-    $inspector->saveAnswers($rid,$notifyPost,true);
+    $inspector->saveAnswers($rid,['start_time'=>'09:00']+$notifyPost,true);
+    $submitted=$wf->records->requireRow($rid);
+    check($submitted['end_time']==='10:30:00' && (int)$submitted['total_minutes']===90,'submit retains end time and recalculates duration');
     $notice=$db->query('SELECT * FROM portal_notifications')->fetch();
+    check(str_contains($notice['message'],date('d/m/Y',strtotime($yesterday))),'summary uses inspection date');
     check((int)$notice['user_id']===3 && (int)$notice['work_id']===0 && str_contains($notice['message'],'PC One'),'summary sent to assigned user');
     check(!$wf->records->requireRow($rid)['user_acknowledged_by'],'notification is not acknowledgement');
     $db->exec('UPDATE device SET svp_user_id=2 WHERE svp_device_id=1');
@@ -216,7 +226,10 @@ try {
     check(str_contains(viewHtml('record',$common+$wf->record($rid)),'ผลตรวจ Checklist'),'closed record renders');
     $rid2=$another->start($sid2);
     check(str_contains(viewHtml('record',$common+$wf->record($rid2)),'บันทึกฉบับร่าง'),'draft record renders all typed inputs');
-    $filtered=PmITReport::filter($wf->records->listing(),['q'=>'PC One','status'=>'approved','from'=>$today,'to'=>$today]);
+    $draftHtml=viewHtml('record',$common+$wf->record($rid2));
+    foreach (array_keys($history) as $field) check(str_contains($draftHtml,'name="'.$field.'"'),'draft time input '.$field);
+    check(!str_contains(viewHtml('record',$common+$wf->record($rid)),'name="start_time"'),'closed record times are read only');
+    $filtered=PmITReport::filter($wf->records->listing(),['q'=>'PC One','status'=>'approved','from'=>$yesterday,'to'=>$yesterday]);
     check(count($filtered)===1,'filter combines search dates status');
     $xlsx=PmITWorkbook::build(['Checklist'=>PmITReport::sheet(PmITReport::answerRows($wf->answers->forRecord($rid))),'Safety'=>[['Value'],['=HYPERLINK("https://example.test")'],['ภาษาไทย & <xml>']]]);
     check(substr($xlsx,0,2)==='PK','xlsx is real ZIP/OOXML');
@@ -269,6 +282,7 @@ try {
     };
     [$cells,$area]=$readForm($export);
     check($cells['C5']==='PC One' && $cells['C6']==='SN1' && $cells['C7']==='IT Test','IT-F-005 device header');
+    check($cells['C8']===date('d/m/Y',strtotime($yesterday)) && str_contains($cells['A9'],'09:00 ถึง 10:30') && str_contains($cells['F9'],'90 นาที'),'IT-F-005 historical times');
     check($cells['G12']==='✓' && $cells['J12']==='✓' && $cells['I12']==='' && $cells['I13']==='✓','presence and inspection columns');
     check($cells['G53']==='✓' && $cells['I53']==='✓' && $cells['B20']==='' && str_ends_with($area,'$L$79'),'corrective work, no sample entries, print area');
     $large=$wf->record($rid)+['serial'=>'SN1','manager'=>'','inspector'=>'IT'];
