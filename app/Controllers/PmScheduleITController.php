@@ -11,7 +11,7 @@ class PmScheduleITController extends PmITController
     }
     public function start(int $id): void
     {
-        $this->change(fn() => $this->wf()->start($id), '/pm-it/schedules', fn($record) => '/pm-it/records/' . $record);
+        $this->change(fn() => $this->wf()->start($id, $this->input('confirmed_date', '')), '/pm-it/schedules', fn($record) => '/pm-it/records/' . $record);
     }
     public function assign(int $id): void
     {

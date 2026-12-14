@@ -421,20 +421,25 @@ final class PmITWorkflow
         if (!in_array($r['status'], ['draft', 'rejected'], true)) throw new DomainException('งานนี้ส่งตรวจหรืออนุมัติแล้ว ไม่สามารถแก้ไขได้');
         return $r;
     }
-    public function start(int $id): int
+    public function start(int $id, string $confirmedDate = ''): int
     {
-        return $this->tx(function () use ($id) {
+        return $this->tx(function () use ($id, $confirmedDate) {
             $s = $this->schedules->requireRow($id, true);
             if (!$this->canManage() && !empty($s['assigned_to']) && (int)$s['assigned_to'] !== $this->actor) throw new DomainException('งานนี้มอบหมายให้ผู้ตรวจคนอื่น', 403);
             $existing = $this->records->forSchedule($id);
             if ($existing) return (int)$existing['pm_record_it_id'];
             if ($s['status'] !== 'pending') throw new DomainException('เปิดได้เฉพาะงานรอตรวจ');
-            if ($s['scheduled_date'] > date('Y-m-d')) throw new DomainException('ยังไม่ถึงวันนัดตรวจ');
+            $now = new DateTimeImmutable();
+            $today = $now->format('Y-m-d');
+            $early = $s['scheduled_date'] > $today;
+            if ($early && $confirmedDate !== $s['scheduled_date']) {
+                throw new DomainException('กรุณาตรวจสอบวันนัดล่าสุดและยืนยันเริ่มตรวจก่อนกำหนดอีกครั้ง', 409);
+            }
             $d = $this->devices->device((int)$s['eq_device_id']);
             if (!$d['is_active']) throw new DomainException('อุปกรณ์ปิดใช้งานอยู่');
             $type = $this->devices->type((int)$d['svp_device_type_id']);
             // Resolve published revision on inspection day, not the batch creation day.
-            $t = $this->effective((int)$d['svp_device_type_id'], date('Y-m-d'));
+            $t = $this->effective((int)$d['svp_device_type_id'], $today);
             $v = [
                 'record_no' => 'PM-' . date('YmdHis') . '-' . strtoupper(bin2hex(random_bytes(4))),
                 'pm_schedule_it_id' => $id,
@@ -446,8 +451,8 @@ final class PmITWorkflow
                 'department_snapshot' => $this->devices->department($d),
                 'template_revision_snapshot' => $t['revision'],
                 'inspector_id' => $this->actor,
-                'inspection_date' => date('Y-m-d'),
-                'start_time' => date('H:i:s'),
+                'inspection_date' => $today,
+                'start_time' => $now->format('H:i:s'),
                 'status' => 'draft'
             ];
             if (mb_strlen($v['device_type_snapshot']) > 150 || mb_strlen($v['department_snapshot']) > 150) throw new DomainException('ชื่อประเภทหรือแผนกยาวเกิน 150 ตัวอักษรสำหรับ Snapshot');
@@ -477,8 +482,8 @@ final class PmITWorkflow
                     'remark' => null
                 ]);
             }
-            $this->schedules->update($id, ['status' => 'in_progress', 'assigned_to' => $this->actor, 'started_at' => date('Y-m-d H:i:s')]);
-            $this->log('record', $rid, 'start', null, $v);
+            $this->schedules->update($id, ['status' => 'in_progress', 'assigned_to' => $this->actor, 'started_at' => $now->format('Y-m-d H:i:s')]);
+            $this->log('record', $rid, 'start', null, $v + ['scheduled_date' => $s['scheduled_date'], 'early_start' => $early]);
             return $rid;
         });
     }

@@ -134,7 +134,11 @@ try {
     $wf->publish($t2);
     $single=$wf->createBatch(array_replace($batchInput,['batch_no'=>'B-single','target_scope'=>'device','eq_device_id'=>2,'scheduled_date'=>$tomorrow,'due_date'=>$tomorrow]));
     check(count($wf->schedules->forBatch($single))===1,'device scope creates exactly one schedule');
-    denied(fn()=>$wf->start((int)$wf->schedules->forBatch($single)[0]['pm_schedule_it_id']),'future inspection cannot start early');
+    $futureId=(int)$wf->schedules->forBatch($single)[0]['pm_schedule_it_id'];
+    denied(fn()=>$wf->start($futureId),'future inspection needs confirmation');
+    denied(fn()=>$wf->start($futureId,$today),'stale appointment confirmation rejected');
+    ob_start();(new PmScheduleITController())->index();$scheduleHtml=ob_get_clean();
+    check(str_contains($scheduleHtml,'เริ่มตรวจก่อนกำหนด')&&str_contains($scheduleHtml,'name="confirmed_date" value="'.$tomorrow.'"'),'future schedule offers confirmation');
     $wf->cancelBatch($single);check($wf->schedules->forBatch($single)[0]['status']==='cancelled','batch cancellation propagates');
     $wf->assignSchedule($sid2,3);check((int)$wf->schedules->requireRow($sid2)['assigned_to']===3,'pending assignment supported');
     denied(fn()=>$wf->audit->update(1,['action'=>'tamper']),'audit cannot be updated');
@@ -285,6 +289,16 @@ try {
     $stmt->execute([$bid,$today,$today,'pending']);
     check($wf->schedules->duplicate(4,$today),'duplicate check sees concurrently committed schedule');
     $db->rollBack();$second=null;
+    denied(fn()=>$wf->start($futureId,$tomorrow),'cannot start cancelled future schedule');
+    $earlyBatch=$wf->createBatch(array_replace($batchInput,['batch_no'=>'B-early','target_scope'=>'device','eq_device_id'=>1,'scheduled_date'=>$tomorrow,'due_date'=>$tomorrow]));
+    $earlyId=(int)$wf->schedules->forBatch($earlyBatch)[0]['pm_schedule_it_id'];
+    denied(fn()=>$another->start($earlyId,$tomorrow),'early start respects assignment');
+    $earlyRecord=$inspector->start($earlyId,$tomorrow);
+    $saved=$wf->records->requireRow($earlyRecord);
+    $plan=$wf->schedules->requireRow($earlyId);
+    check($saved['inspection_date']===$today&&(int)$saved['pm_it_templates_id']===$t1,'early start uses actual date and current revision');
+    check($plan['scheduled_date']===$tomorrow&&$plan['due_date']===$tomorrow&&$plan['status']==='in_progress','early start preserves planned dates');
+    check($inspector->start($earlyId,$tomorrow)===$earlyRecord,'early start remains idempotent');
     echo "PASS: $checks PM IT checks against copied MySQL schema.\n";
 } finally {
     if($db->inTransaction())$db->rollBack();

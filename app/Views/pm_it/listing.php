@@ -200,9 +200,12 @@ $isOverdue = static function (array $r, string $key) use ($today): bool {
                                         <?php if (!empty($r['record_id'])): ?>
                                             <a class="btn btn-sm btn-outline-primary" href="<?= APP_URL ?>/pm-it/records/<?= (int)$r['record_id'] ?>">เปิดผลตรวจ</a>
                                         <?php elseif ($r['status'] === 'pending' && ($canManage || empty($r['assigned_to']) || (int)$r['assigned_to'] === $actor)): ?>
-                                            <form method="post" action="<?= APP_URL ?>/pm-it/schedules/<?= $id ?>/start">
+                                            <?php $early = $r['scheduled_date'] > date('Y-m-d'); ?>
+                                            <form method="post" action="<?= APP_URL ?>/pm-it/schedules/<?= $id ?>/start"
+                                                <?php if ($early): ?>onsubmit="return confirm('เริ่มตรวจวันนี้ก่อนวันนัด <?= date('d/m/Y', strtotime($r['scheduled_date'])) ?> ใช่ไหม? ระบบจะใช้แบบฟอร์มที่มีผลวันนี้และเก็บวันนัดเดิมไว้')"<?php endif; ?>>
                                                 <?= $csrf ?>
-                                                <button class="btn btn-sm btn-primary">เริ่มตรวจ</button>
+                                                <?php if ($early): ?><input type="hidden" name="confirmed_date" value="<?= $e($r['scheduled_date']) ?>"><?php endif; ?>
+                                                <button class="btn btn-sm btn-primary"><?= $early ? 'เริ่มตรวจก่อนกำหนด' : 'เริ่มตรวจ' ?></button>
                                             </form>
                                         <?php endif; ?>
 
