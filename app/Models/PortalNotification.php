@@ -3,7 +3,7 @@ class PortalNotification extends Model
 {
     private function scope(bool $ticketsOnly): string
     {
-        return 'user_id=:user' . ($ticketsOnly ? " AND EXISTS (SELECT 1 FROM work_items w WHERE w.id=portal_notifications.work_id AND w.kind='ticket' AND (w.requester_id=portal_notifications.user_id OR w.assignee_id=portal_notifications.user_id))" : '');
+        return 'user_id=:user' . ($ticketsOnly ? " AND (work_id=0 OR EXISTS (SELECT 1 FROM work_items w WHERE w.id=portal_notifications.work_id AND w.kind='ticket' AND (w.requester_id=portal_notifications.user_id OR w.assignee_id=portal_notifications.user_id)))" : '');
     }
     public function listing(int $user, int $page = 1, bool $ticketsOnly = false): array
     {

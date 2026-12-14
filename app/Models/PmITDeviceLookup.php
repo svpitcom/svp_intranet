@@ -20,6 +20,13 @@ class PmITDeviceLookup
         if (!$d) throw new DomainException('ไม่พบอุปกรณ์');
         return $d;
     }
+    public function recipient(int $deviceId, bool $lock = false): ?array
+    {
+        return $this->q('SELECT u.svp_user_id,u.first_name,u.last_name
+            FROM device d JOIN users u ON u.svp_user_id=d.svp_user_id
+            WHERE d.svp_device_id=? AND d.is_active=1 AND u.is_active=1' . $this->lock($lock),
+            [$deviceId])->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
     public function type(int $id, bool $lock = false): array
     {
         $d = $this->q('SELECT * FROM device_type WHERE svp_device_type_id=?' . $this->lock($lock), [$id])->fetch(PDO::FETCH_ASSOC);

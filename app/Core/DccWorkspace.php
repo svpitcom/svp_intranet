@@ -22,6 +22,8 @@ final class DccWorkspace
             'GET /users/search',
             'GET /tickets',
             'GET /notifications',
+            'GET /notifications/{id}/pm',
+            'POST /notifications/{id}/pm',
             'POST /notifications/read',
             'GET /tickets/create',
             'POST /tickets/create',

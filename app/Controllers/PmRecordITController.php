@@ -30,6 +30,7 @@ class PmRecordITController extends PmITController
         $device = $lookup->device((int)$record['eq_device_id']);
         $bundle['serial'] = trim($device['serial_number'] ?? '') ?: $record['device_code_snapshot'];
         $bundle['inspector'] = $name($record['inspector_id']);
+        $bundle['replies'] = (new PmUserReply())->history($id);
         $bundle['manager'] = $name($record['approved_by']);
         return $bundle;
     }

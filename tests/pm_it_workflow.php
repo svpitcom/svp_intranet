@@ -20,6 +20,7 @@ $schema='svp_pm_it_test_'.bin2hex(random_bytes(6));$created=false;
 $tables=['device_type','device','pm_it_template_groups','pm_it_templates','pm_it_templates_items','pm_schedule_batches','pm_schedule_it','pm_record_it','pm_record_items','pm_operations','pm_attachments','pm_audit_logs'];
 try {
     $definitions=[];
+    $tables[]='portal_notifications';
     foreach($tables as $table) {
         $sql=$db->query("SHOW CREATE TABLE `$source`.`$table`")->fetch(PDO::FETCH_NUM)[1];
         if(preg_match('/REFERENCES\s+`[^`]+`\./i',$sql))throw new RuntimeException('Unexpected cross-schema foreign key');
@@ -113,8 +114,30 @@ try {
     denied(fn()=>$inspector->saveAnswers($rid,['etag'=>$wf->record($rid)['etag'],'answers'=>$inputs],true),'correction needs evidence');
     $aid=$inspector->attach($rid,['file_name'=>'evidence.pdf','file_path'=>str_repeat('a',48).'.pdf','mime_type'=>'application/pdf','file_size'=>12]);
     check($aid>0,'evidence metadata persisted');
-    $inspector->saveAnswers($rid,['etag'=>$wf->record($rid)['etag'],'answers'=>$inputs,'user_acknowledged_by'=>'Owner'],true);
+    $notifyPost=['etag'=>$wf->record($rid)['etag'],'answers'=>$inputs,'notify_owner'=>'1'];
+    $inspector->saveAnswers($rid,$notifyPost);
+    $notifyPost['etag']=$wf->record($rid)['etag'];
+    $db->exec('UPDATE device SET svp_user_id=3 WHERE svp_device_id=1');
+    denied(fn()=>$inspector->saveAnswers($rid,$notifyPost,true),'changed device owner requires refresh');
+    check(!$db->query('SELECT COUNT(*) FROM portal_notifications')->fetchColumn(),'draft and stale submission do not notify');
+    $notifyPost['etag']=$wf->record($rid)['etag'];
+    $inspector->saveAnswers($rid,$notifyPost,true);
+    $notice=$db->query('SELECT * FROM portal_notifications')->fetch();
+    check((int)$notice['user_id']===3 && (int)$notice['work_id']===0 && str_contains($notice['message'],'PC One'),'summary sent to assigned user');
+    check(!$wf->records->requireRow($rid)['user_acknowledged_by'],'notification is not acknowledgement');
+    $db->exec('UPDATE device SET svp_user_id=2 WHERE svp_device_id=1');
     check($wf->records->requireRow($rid)['status']==='submitted','complete inspection submitted');
+    $replies=new PmUserReply();
+    $nid=(int)$notice['id'];
+    denied(fn()=>$replies->notice($nid,2),'only recipient can view');
+    denied(fn()=>$replies->send($nid,$staff,'test'),'only recipient can reply');
+    $owner=$other+['first_name'=>'Other','last_name'=>'Test'];
+    denied(fn()=>$replies->send($nid,$owner,str_repeat('x',1001)),'reply length');
+    $replies->send($nid,$owner,'Please follow up');
+    denied(fn()=>$replies->send($nid,$owner,'duplicate'),'single reply per notice');
+    check($replies->history($rid)[0]['pm_reply']==='Please follow up','reply visible to inspector');
+    check($wf->records->requireRow($rid)['user_acknowledged_by']==='Other Test','real acknowledgement');
+    check((int)$db->query('SELECT user_id FROM portal_notifications WHERE pm_response_to IS NOT NULL')->fetchColumn()===2,'inspector notified');
     denied(fn()=>$inspector->saveOperation($rid,[],$opid),'submitted inspection is immutable');
     denied(fn()=>$inspector->review($rid,true),'inspector cannot approve');
     denied(fn()=>$wf->review($rid,false,''),'rejection requires reason');
@@ -122,6 +145,7 @@ try {
     check($wf->record($rid)['rejection']==='Please verify serial number','rejection reason retained in audit');
     $inspector->saveAnswers($rid,['etag'=>$wf->record($rid)['etag'],'answers'=>$inputs],true);
     $wf->review($rid,true);
+    check((int)$db->query('SELECT COUNT(*) FROM portal_notifications')->fetchColumn()===2,'unchecked resubmission does not notify');
     check($wf->records->requireRow($rid)['status']==='approved'&&$wf->schedules->requireRow($sid)['status']==='completed','approval closes schedule');
     denied(fn()=>$inspector->saveAnswers($rid,[]),'approved answers immutable');
     denied(fn()=>$inspector->attach($rid,[]),'approved attachments immutable');

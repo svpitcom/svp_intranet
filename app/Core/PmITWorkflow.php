@@ -487,7 +487,7 @@ final class PmITWorkflow
             return $rid;
         });
     }
-    public function record(int $id): array
+    public function record(int $id, bool $lockRecipient = false): array
     {
         $r = $this->records->requireRow($id);
         $bundle = [
@@ -496,6 +496,7 @@ final class PmITWorkflow
             'operations' => $this->operations->forRecord($id),
             'attachments' => $this->attachments->forRecord($id)
         ];
+        $bundle['recipient'] = $this->devices->recipient((int)$r['eq_device_id'], $lockRecipient);
         $bundle['etag'] = hash('sha256', self::json($bundle));
         $bundle['editable'] = $this->canInspect($r) && in_array($r['status'], ['draft', 'rejected'], true);
         $bundle['rejection'] = $r['status'] === 'rejected' ? $this->audit->rejection($id) : '';
@@ -505,13 +506,16 @@ final class PmITWorkflow
     {
         $this->tx(function () use ($id, $data, $submit) {
             $old = $this->editable($id);
-            $bundle = $this->record($id);
+            $notify = $submit && ($data['notify_owner'] ?? '') === '1';
+            $bundle = $this->record($id, $notify);
+            if ($notify && !$bundle['recipient']) throw new DomainException('ไม่พบผู้ใช้งานเครื่องที่เปิดใช้งาน กรุณาตรวจทะเบียนอุปกรณ์');
             if (!hash_equals($bundle['etag'], self::str($data, 'etag', 64))) throw new DomainException('ข้อมูลถูกเปลี่ยนแล้ว กรุณาตรวจข้อมูลล่าสุดก่อนบันทึกอีกครั้ง', 409);
             $incoming = $data['answers'] ?? [];
             if (!is_array($incoming)) throw new DomainException('รูปแบบคำตอบไม่ถูกต้อง');
             $known = array_map('strval', array_column($bundle['answers'], 'pm_record_items_id'));
             if (array_diff(array_map('strval', array_keys($incoming)), $known)) throw new DomainException('มีหัวข้อตรวจที่ไม่ใช่ของงานนี้');
             if (array_diff($known, array_map('strval', array_keys($incoming)))) throw new DomainException('ข้อมูล Checklist ส่งมาไม่ครบ กรุณาโหลดหน้าใหม่หรือตรวจขีดจำกัดฟอร์มของเซิร์ฟเวอร์');
+            $counts = ['normal'=>0, 'abnormal'=>0, 'na'=>0, ''=>0];
             foreach ($bundle['answers'] as $item) {
                 $iid = (int)$item['pm_record_items_id'];
                 $p = PmRecordItem::payload($item);
@@ -535,6 +539,7 @@ final class PmITWorkflow
                 if ($submit && !empty($p['required']) && $result === '') throw new DomainException('ยังไม่ได้ตรวจหัวข้อบังคับ: ' . $item['topic_snapshot']);
                 $changedFailure = $item['result'] !== 'abnormal' || ($item['remark'] ?? '') !== $remark || $p['value'] !== $value || $item['presence_status'] !== $presence;
                 $p['answered'] = $result !== '';
+                $counts[$result]++;
                 $p['value'] = $value;
                 $this->answers->update($iid, ['presence_status' => $presence, 'result' => $result ?: 'na', 'detail' => self::json($p), 'remark' => $remark ?: null]);
                 if ($result === 'abnormal') {
@@ -570,7 +575,17 @@ final class PmITWorkflow
                     'user_acknowledged_by' => self::str($data, 'user_acknowledged_by', 150, false) ?: null
                 ]);
             }
-            $this->log('record', $id, $submit ? 'submit' : 'save', ['record' => $old, 'answers' => $bundle['answers']], ['record' => $this->records->requireRow($id), 'answers' => $this->answers->forRecord($id)]);
+            $after = ['record' => $this->records->requireRow($id), 'answers' => $this->answers->forRecord($id)];
+            if ($notify) {
+                $after['notified_user_id'] = (int)$bundle['recipient']['svp_user_id'];
+                $message = sprintf('ผล PM %s วันที่ %s · ผ่าน %d · ไม่ผ่าน %d · N/A %d · ยังไม่ตรวจ %d · รออนุมัติปิดงาน · %s',
+                    mb_substr($old['device_name_snapshot'], 0, 90), date('d/m/Y', strtotime($old['inspection_date'])),
+                    $counts['normal'], $counts['abnormal'], $counts['na'], $counts[''], $old['record_no']);
+                // A standalone summary has no work item or IT-only link.
+                $this->db->prepare('INSERT INTO portal_notifications(user_id,work_id,message,created_at,pm_record_id) VALUES (?,0,?,?,?)')
+                    ->execute([$after['notified_user_id'], mb_substr($message, 0, 255), Portal::now(), $id]);
+            }
+            $this->log('record', $id, $submit ? 'submit' : 'save', ['record' => $old, 'answers' => $bundle['answers']], $after);
         });
     }
     public function review(int $id, bool $approve, string $reason = ''): void
@@ -587,6 +602,9 @@ final class PmITWorkflow
                 'manager_id' => $this->actor
             ];
             $this->records->update($id, $v);
+            if (!$approve) {
+                $this->db->prepare('UPDATE portal_notifications SET pm_withdrawn=1 WHERE pm_record_id=? AND pm_response_to IS NULL')->execute([$id]);
+            }
             $this->schedules->update((int)$old['pm_schedule_it_id'], ['status' => $approve ? 'completed' : 'in_progress', 'completed_at' => $approve ? date('Y-m-d H:i:s') : null]);
             $this->log('record', $id, $approve ? 'approve' : 'reject', $old, $v + ['reason' => $reason]);
         });

@@ -94,6 +94,8 @@ return [
     'POST /announcements/{id}/edit' => ['AnnouncementController', 'update', ['auth', 'role:admin,manager']],
     'POST /announcements/{id}/read' => ['AnnouncementController', 'acknowledge', ['auth']],
     'GET /notifications' => ['NotificationController', 'index', ['auth']],
+    'GET /notifications/{id}/pm' => ['NotificationController', 'pm', ['auth']],
+    'POST /notifications/{id}/pm' => ['NotificationController', 'reply', ['auth']],
     'POST /notifications/read' => ['NotificationController', 'read', ['auth']],
     'GET /document-control' => ['DocumentControlController', 'index', ['auth', 'documentControl']],
     'GET /document-control/files' => ['DocumentControlController', 'files', ['auth', 'documentControl']],

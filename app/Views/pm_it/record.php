@@ -93,6 +93,17 @@ $groups = PmITFormExport::sections($answers);
         <div class="p-3">
             <?php if (!$editable): ?>ผู้ใช้งานรับทราบ <?= $e($record['user_acknowledged_by'] ?: '—') ?><?php endif; ?>
             <?php if ($editable): ?>
+                <?php if ($recipient): ?>
+                    <div class="alert alert-info">
+                        <label class="d-flex align-items-center gap-2">
+                            <input type="checkbox" class="form-check-input mt-0" name="notify_owner" value="1" <?= !isset($old['answers']) || isset($old['notify_owner']) ? 'checked' : '' ?>>
+                            <span>ส่งสรุปผล PM ให้ผู้ใช้งานเครื่อง <strong><?= $e(trim($recipient['first_name'].' '.$recipient['last_name'])) ?></strong> (ID <?= (int)$recipient['svp_user_id'] ?>)</span>
+                        </label>
+                        <small>แจ้งผ่านกระดิ่งเมื่อกด “ส่งผลตรวจ / ขอปิดงาน” เท่านั้น การส่งไม่ถือว่าผู้ใช้รับทราบแล้ว</small>
+                    </div>
+                <?php else: ?>
+                    <p class="alert alert-warning">ไม่พบผู้ใช้งานเครื่องที่เปิดใช้งานในทะเบียนอุปกรณ์ ขอปิดงานได้โดยไม่มีการแจ้งผู้ใช้</p>
+                <?php endif; ?>
                 <label class="form-label" for="acknowledged">ผู้รับทราบผล (ถ้ามี)</label><input class="form-control mb-3" id="acknowledged" name="user_acknowledged_by" maxlength="150" value="<?= $e($old['user_acknowledged_by'] ?? $record['user_acknowledged_by'] ?? '') ?>">
                 <div class="d-flex flex-wrap gap-2"><button class="btn btn-primary">บันทึกฉบับร่าง</button><button class="btn btn-success" formaction="<?= APP_URL ?>/pm-it/records/<?= $id ?>/submit" onclick="return confirm('ส่งผลตรวจเพื่ออนุมัติปิดงานหรือไม่?')">ส่งผลตรวจ / ขอปิดงาน</button></div>
                 <p class="small text-muted mt-2 mb-0">หากพบปัญหา ให้บันทึกฉบับร่างก่อน แล้วดำเนินงานแก้ไขด้านล่าง</p>
@@ -100,6 +111,19 @@ $groups = PmITFormExport::sections($answers);
         </div>
     </section>
 </form>
+<?php if (!empty($replies)): ?>
+<section class="card p-4 mb-4" id="pm-replies">
+    <h3 class="h5">คำตอบจากผู้ใช้งานเครื่อง</h3>
+    <?php foreach ($replies as $reply): ?>
+        <div class="border-top pt-2 mt-2 text-break">
+            <strong><?= $e($reply['pm_reply_name'] ?: trim($reply['first_name'].' '.$reply['last_name']) ?: 'ID '.$reply['user_id']) ?></strong>
+            <?= $reply['pm_withdrawn'] ? ' · รอบที่ส่งกลับแก้ไข' : '' ?>
+            <?= $reply['pm_reply_at'] ? ' · รับทราบเมื่อ '.$e($reply['pm_reply_at']) : ($reply['pm_withdrawn'] ? '' : ' · รอตอบกลับ') ?>
+            <div><?= nl2br($e($reply['pm_reply'] ?? '')) ?></div>
+        </div>
+    <?php endforeach; ?>
+</section>
+<?php endif; ?>
 <section class="card border-0 shadow-sm mb-4" id="operations">
     <div class="card-body p-4">
         <h3 class="h5">งานแก้ไข</h3>
