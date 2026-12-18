@@ -5,6 +5,15 @@ class UserWorkbook
 {
     private const COLUMNS = ['svp_user_id', 'username', 'first_name', 'last_name', 'email', 'svp_department_name', 'position_name', 'user_role', 'is_active'];
     private const HEADERS = ['รหัสผู้ใช้', 'ชื่อผู้ใช้', 'ชื่อ', 'นามสกุล', 'อีเมล', 'แผนก', 'ตำแหน่ง', 'สิทธิ์ (user/manager/admin)', 'สถานะ (1/0)'];
+    private const VERSION = '_baseline_v1';
+
+    /** Optimistic concurrency token for the exported values, not an authorization credential. */
+    private static function baseline(array $user): string
+    {
+        $values = [];
+        foreach (self::COLUMNS as $key) $values[] = trim((string) ($user[$key] ?? ''));
+        return hash('sha256', json_encode($values, JSON_THROW_ON_ERROR));
+    }
 
     public static function build(array $users): string
     {
@@ -21,12 +30,24 @@ class UserWorkbook
             $xp = new DOMXPath($doc);
             $xp->registerNamespace('x', $ns);
             $data = $xp->query('//x:sheetData')->item(0);
+            // Include the hidden token in the table so it moves with its account on sort.
+            $column = $doc->createElementNS($ns, 'x:col');
+            $column->setAttribute('min', '10');
+            $column->setAttribute('max', '10');
+            $column->setAttribute('hidden', '1');
+            $xp->query('//x:cols')->item(0)->appendChild($column);
+            $heading = $doc->createElementNS($ns, 'x:c');
+            $heading->setAttribute('r', 'J6');
+            $heading->setAttribute('t', 'str');
+            $heading->appendChild($doc->createElementNS($ns, 'x:v', self::VERSION));
+            $xp->query('//x:sheetData/x:row[@r="6"]')->item(0)->appendChild($heading);
             foreach (iterator_to_array($xp->query('//x:sheetData/x:row[number(@r)>=7]')) as $row) $data->removeChild($row);
             foreach ($users as $i => $user) {
                 $r = $i + 7;
                 $row = $doc->createElementNS($ns, 'x:row');
                 $row->setAttribute('r', (string) $r);
-                foreach (self::COLUMNS as $j => $key) {
+                $user[self::VERSION] = self::baseline($user);
+                foreach ([...self::COLUMNS, self::VERSION] as $j => $key) {
                     $cell = $doc->createElementNS($ns, 'x:c');
                     $cell->setAttribute('r', chr(65 + $j) . $r);
                     if (in_array($j, [0, 8], true)) {
@@ -53,8 +74,14 @@ class UserWorkbook
                     $table->loadXML($entry->getContent(), LIBXML_NONET);
                     if ($table->documentElement->getAttribute('displayName') !== 'UserDirectoryDemo') continue;
                     $last = max(7, count($users) + 6);
-                    $table->documentElement->setAttribute('ref', 'A6:I' . $last);
-                    foreach ($table->getElementsByTagNameNS($ns, 'autoFilter') as $filter) $filter->setAttribute('ref', 'A6:I' . $last);
+                    $table->documentElement->setAttribute('ref', 'A6:J' . $last);
+                    foreach ($table->getElementsByTagNameNS($ns, 'autoFilter') as $filter) $filter->setAttribute('ref', 'A6:J' . $last);
+                    $columns = $table->getElementsByTagNameNS($ns, 'tableColumns')->item(0);
+                    $columns->setAttribute('count', '10');
+                    $version = $table->createElementNS($ns, 'x:tableColumn');
+                    $version->setAttribute('id', '10');
+                    $version->setAttribute('name', self::VERSION);
+                    $columns->appendChild($version);
                     $zip['xl/tables/' . $entry->getFilename()] = $table->saveXML();
                 }
             }
@@ -96,18 +123,21 @@ class UserWorkbook
             if (!$header) throw new RuntimeException('โครงสร้างไฟล์ไม่ตรงกับทะเบียนผู้ใช้งาน');
             $headers = [];
             foreach (range(0, 8) as $col) $headers[] = self::cellValue($xp, $header, $col, $shared);
-            if ($headers !== self::HEADERS) throw new RuntimeException('หัวคอลัมน์เปลี่ยนไป กรุณากดอัปเดต Excel จาก Intranet ก่อนนำเข้า');
+            if ($headers !== self::HEADERS || self::cellValue($xp, $header, 9, $shared) !== self::VERSION) {
+                throw new RuntimeException('ไฟล์เก่าหรือหัวตารางไม่ถูกต้อง กรุณาสำรองการแก้ไข ส่งออกไฟล์ใหม่ แล้วคัดลอกเฉพาะช่องที่ต้องการแก้ไขตามรหัสผู้ใช้');
+            }
             $rows = [];
             foreach ($xp->query('//x:sheetData/x:row[number(@r)>=7]') as $row) {
                 $values = [];
-                foreach (range(0, 8) as $col) {
+                foreach (range(0, 9) as $col) {
                     $cellRef = chr(65 + $col) . $row->getAttribute('r');
                     $cell = $xp->query('./x:c[@r="' . $cellRef . '"]', $row)->item(0);
                     if ($cell && $xp->query('./x:f', $cell)->length) throw new RuntimeException('ไม่รองรับสูตรในแถว ' . $row->getAttribute('r'));
                     $values[] = trim(self::cellValue($xp, $row, $col, $shared));
                 }
+                $baseline = array_pop($values);
                 if (count(array_filter($values, static fn($v) => $v !== '')) === 0) continue;
-                $rows[] = array_combine(self::COLUMNS, $values) + ['_row' => (int)$row->getAttribute('r')];
+                $rows[] = array_combine(self::COLUMNS, $values) + [self::VERSION => $baseline, '_row' => (int)$row->getAttribute('r')];
                 if (count($rows) > 10000) throw new RuntimeException('ไฟล์มีบัญชีเกิน 10,000 รายการ');
             }
             return $rows;
@@ -121,8 +151,7 @@ class UserWorkbook
         }
     }
 
-    /** Update existing accounts only. New accounts must be created in Intranet so credentials are set safely. */
-    public static function import(array $rows, PDO $db, int $actorId): array
+    private static function prepareChanges(array $rows, PDO $db, int $actorId): array
     {
         if (!$rows) throw new RuntimeException('ไม่พบข้อมูลผู้ใช้งานในไฟล์');
         $departments = [];
@@ -132,11 +161,15 @@ class UserWorkbook
         $existing = [];
         $usernames = [];
         $emails = [];
-        foreach ($db->query('SELECT svp_user_id, username, email, user_role, is_active FROM users') as $r) {
+        foreach ($db->query('SELECT u.svp_user_id, u.username, u.first_name, u.last_name, u.email,
+                                    d.svp_department_name, p.position_name, u.user_role, u.is_active
+                              FROM users u
+                              LEFT JOIN department d ON d.svp_department_id=u.svp_department_id
+                              LEFT JOIN position p ON p.svp_position_id=u.svp_position_id') as $r) {
             $id = (int)$r['svp_user_id'];
             $existing[$id] = $r;
-            $usernames[strtolower(trim($r['username']))] = $id;
-            $emails[strtolower(trim($r['email']))] = $id;
+            $usernames[strtolower(trim((string)$r['username']))] = $id;
+            $emails[strtolower(trim((string)$r['email']))] = $id;
         }
         $seen = [];
         $actions = [];
@@ -153,7 +186,24 @@ class UserWorkbook
             $id = (int)$idText;
             if (isset($seen[$id])) throw new RuntimeException('แถว ' . $line . ': รหัสผู้ใช้ซ้ำในไฟล์');
             $seen[$id] = true;
+            $baseline = (string) ($row[self::VERSION] ?? '');
+            if (!preg_match('/^[a-f0-9]{64}$/D', $baseline)) {
+                throw new RuntimeException('แถว ' . $line . ': ไม่พบข้อมูลเวอร์ชันที่ถูกต้อง กรุณาสำรองการแก้ไขแล้วส่งออกไฟล์ใหม่');
+            }
+            $edited = self::baseline($row);
+            if (hash_equals($baseline, $edited)) continue;
             if (!isset($existing[$id])) throw new RuntimeException('แถว ' . $line . ': ไม่พบรหัสผู้ใช้ ' . $id . ' ใน Intranet; หากเป็นบัญชีใหม่ ให้เพิ่มผ่านหน้า Intranet (ทั้งชุดยังไม่ถูกบันทึก)');
+            $version = self::baseline($existing[$id]);
+            if (hash_equals($version, $edited)) continue;
+            if (!hash_equals($version, $baseline)) {
+                throw new RuntimeException('แถว ' . $line . ' ข้อมูลใน Intranet เปลี่ยนหลังส่งออก ยกเลิกทั้งชุด กรุณาสำรองการแก้ไขและส่งออกใหม่');
+            }
+            $diff = [];
+            foreach (self::COLUMNS as $column => $key) {
+                $from = trim((string)($existing[$id][$key] ?? ''));
+                $to = trim((string)($row[$key] ?? ''));
+                if ($from !== $to) $diff[] = ['field'=>self::HEADERS[$column], 'from'=>$from, 'to'=>$to];
+            }
             $username = trim((string)($row['username'] ?? ''));
             $first = trim((string)($row['first_name'] ?? ''));
             $last = trim((string)($row['last_name'] ?? ''));
@@ -168,7 +218,8 @@ class UserWorkbook
             if ($id === $actorId && ($role !== 'admin' || $active !== '1')) throw new RuntimeException('แถว ' . $line . ': ไม่อนุญาตให้ปิดใช้งานหรือลดสิทธิ์บัญชีผู้ดูแลที่กำลังนำเข้า');
             $usernames[strtolower($username)] = $id;
             $emails[strtolower($email)] = $id;
-            $actions[] = ['id' => $id, 'line' => $line, 'data' => [
+            $actions[] = ['id' => $id, 'line' => $line, 'baseline' => $baseline, 'edited' => $edited,
+                'username' => $existing[$id]['username'], 'changes' => $diff, 'data' => [
                 'username' => $username,
                 'first_name' => $first,
                 'last_name' => $last,
@@ -179,22 +230,53 @@ class UserWorkbook
                 'is_active' => (int)$active,
             ]];
         }
+        return $actions;
+    }
+
+    public static function preview(array $rows, PDO $db, int $actorId): array
+    {
+        return array_map(static fn($a) => array_intersect_key($a, array_flip(['id','line','username','changes'])),
+            self::prepareChanges($rows, $db, $actorId));
+    }
+
+    /** Recheck every changed account under lock, even after a successful preview. */
+    public static function import(array $rows, PDO $db, int $actorId, ?array $expectedIds = null): array
+    {
+        $actions = self::prepareChanges($rows, $db, $actorId);
+        if ($expectedIds !== null && array_column($actions, 'id') !== $expectedIds) {
+            throw new RuntimeException('รายชื่อผู้ใช้ที่เปลี่ยนไม่ตรงกับตัวอย่าง กรุณาตรวจสอบอีกครั้ง');
+        }
+        if (!$actions) return ['updated' => 0];
+        $updated = 0;
+        usort($actions, static fn($a, $b) => $a['id'] <=> $b['id']);
         try {
             $db->beginTransaction();
             $update = $db->prepare('UPDATE users SET username=:username, first_name=:first_name, last_name=:last_name, email=:email, svp_department_id=:svp_department_id, svp_position_id=:svp_position_id, user_role=:user_role, is_active=:is_active WHERE svp_user_id=:id');
-            $lock = $db->prepare('SELECT svp_user_id FROM users WHERE svp_user_id=? FOR UPDATE');
+            $lock = $db->prepare('SELECT u.svp_user_id, u.username, u.first_name, u.last_name, u.email,
+                                         d.svp_department_name, p.position_name, u.user_role, u.is_active
+                                  FROM users u
+                                  LEFT JOIN department d ON d.svp_department_id = u.svp_department_id
+                                  LEFT JOIN position p ON p.svp_position_id = u.svp_position_id
+                                  WHERE u.svp_user_id=? FOR UPDATE');
             foreach ($actions as $action) {
                 $lock->execute([$action['id']]);
-                if (!$lock->fetchColumn()) throw new RuntimeException('แถว ' . $action['line'] . ': บัญชีถูกลบระหว่างนำเข้า; ไม่มีรายการถูกบันทึก');
+                $current = $lock->fetch(PDO::FETCH_ASSOC);
+                if (!$current) throw new RuntimeException('แถว ' . $action['line'] . ': บัญชีถูกลบระหว่างนำเข้า ไม่มีรายการถูกบันทึก');
+                $version = self::baseline($current);
+                if ($expectedIds === null && hash_equals($version, $action['edited'])) continue;
+                if (!hash_equals($version, $action['baseline'])) {
+                    throw new RuntimeException('แถว ' . $action['line'] . ': บัญชีเปลี่ยนใน Intranet หลังส่งออก ยกเลิกทั้งชุด กรุณาสำรองการแก้ไข ส่งออกใหม่ และตรวจเฉพาะช่องที่ต้องการแก้ไข');
+                }
                 $update->execute($action['data'] + ['id' => $action['id']]);
+                $updated++;
             }
             $db->commit();
         } catch (Throwable $e) {
             if ($db->inTransaction()) $db->rollBack();
-            if ($e instanceof RuntimeException) throw $e;
-            throw new RuntimeException('นำเข้ารายชื่อไม่ได้ ข้อมูลเดิมยังไม่เปลี่ยน กรุณาตรวจข้อมูลซ้ำและความยาวช่อง');
+            if ($e instanceof RuntimeException && !$e instanceof PDOException) throw $e;
+            throw new RuntimeException('นำเข้ารายชื่อไม่ได้ กรุณาตรวจข้อมูลซ้ำและความยาวช่อง', 0, $e);
         }
-        return ['updated' => count($actions)];
+        return ['updated' => $updated];
     }
 
     private static function cellValue(DOMXPath $xp, DOMNode $row, int $column, array $shared): string

@@ -17,15 +17,18 @@ final class PmITFormExport
         $groups = self::sections($bundle['answers']);
         $groups['work'] = $bundle['operations'];
         $minutes = $r['total_minutes'] === null ? '—' : $r['total_minutes'].' นาที';
+        $ack = PmUserReply::acknowledgements($r, $bundle['replies'] ?? []);
         $values = [
             'C5'=>$r['device_name_snapshot'], 'C6'=>$bundle['serial'], 'C7'=>$r['department_snapshot'],
             'C8'=>date('d/m/Y', strtotime($r['inspection_date'])),
             'K6'=>$bundle['manager'], 'L6'=>$bundle['inspector'],
             'A9'=>'เวลาที่ตรวจสอบ จาก '.substr($r['start_time'] ?? '',0,5).' ถึง '.substr($r['end_time'] ?? '',0,5).' น.',
-            'F9'=>'รวม '.$minutes.'   ผู้ใช้งานรับทราบ '.($r['user_acknowledged_by'] ?? ''),
+            'F9'=>'รวม '.$minutes."\nชื่อที่บันทึกในแบบฟอร์ม ".($ack['manual'] ?: '—')
+                ."\nผู้ตอบรับในระบบรอบนี้ ".$ack['label'],
         ];
         $merges = ['C5:J5','C6:J6','C7:J7','C8:J8','K6:K8','L6:L8','A9:E9','F9:J9'];
-        $heights = [5=>45,6=>32,7=>26,8=>24,9=>36];
+        $ackLines = array_sum(array_map(static fn($s) => max(1, ceil(mb_strlen($s)/38)), explode("\n", $values['F9'])));
+        $heights = [5=>45,6=>32,7=>26,8=>24,9=>6+18*$ackLines];
         $offset = 0;
         $extra = [];
         foreach (['checks'=>[12,50], 'work'=>[53,57], 'safety'=>[60,77]] as $kind=>[$start,$end]) {
@@ -89,10 +92,11 @@ final class PmITFormExport
         $last = $summary+1;
         $values["B$summary"] = $r['record_no']."\n".PmITView::label($r['status']);
         $values["F$summary"] = 'Revision '.$r['template_revision_snapshot'].' · หลักฐาน '.count($bundle['attachments'])." ไฟล์\n".implode(', ',array_column($bundle['attachments'],'file_name'));
+        if (!empty($bundle['source_note'])) $values["F$summary"] .= "\n".$bundle['source_note'];
         $values["F$last"] = PmInspection::REVISION;
         $values["L$last"] = '';
         array_push($merges, "F$summary:L$summary","A$last:E$last","F$last:L$last");
-        $heights[$summary] = max(40,18*ceil(mb_strlen($values["F$summary"])/60)+20);
+        $heights[$summary] = max(40,18*(ceil(mb_strlen($values["F$summary"])/60)+substr_count($values["F$summary"],"\n"))+20);
         $heights[$last] = 24;
         return FormTemplateWorkbook::fill(BASE_PATH.'/app/Templates/it-pm-inspection.xlsx', $values, [], $heights, [
             'merges'=>$merges,

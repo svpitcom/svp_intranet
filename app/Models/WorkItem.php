@@ -21,9 +21,19 @@ class WorkItem extends Model
         return !empty($user['is_active']) && in_array($user['svp_department_id'] ?? null, [6, '6'], true);
     }
 
-    public static function managesTickets(array $user): bool
+    private static function activeManager(array $user): bool
     {
         return !empty($user['is_active']) && Portal::manager($user) && !DccWorkspace::restricted($user);
+    }
+
+    public static function managesTickets(array $user): bool
+    {
+        return self::activeManager($user);
+    }
+
+    public static function canApprove(array $user): bool
+    {
+        return self::activeManager($user);
     }
 
     public static function actions(array $row, array $user): array
@@ -34,7 +44,7 @@ class WorkItem extends Model
         $status = $row['status'];
         $actions = [];
         if ($row['kind'] === 'request') {
-            if ($status === 'pending' && (int)$row['approver_id'] === $id && !$owner && Portal::manager($user)) $actions = ['approve', 'reject'];
+            if ($status === 'pending' && (int)$row['approver_id'] === $id && !$owner && self::canApprove($user)) $actions = ['approve', 'reject'];
             if ($status === 'pending' && $owner) $actions[] = 'cancel';
         } else {
             $operator = self::managesTickets($user) || (int)($row['assignee_id'] ?? 0) === $id;
@@ -89,14 +99,15 @@ class WorkItem extends Model
     public function detail(int $id, array $user): array
     {
         $row = $this->query('SELECT w.*, u.first_name, u.last_name, a.first_name AS assignee_name, a.last_name AS assignee_last, p.first_name AS approver_name, p.last_name AS approver_last, d.svp_device_name FROM work_items w LEFT JOIN users u ON u.svp_user_id=w.requester_id LEFT JOIN users a ON a.svp_user_id=w.assignee_id LEFT JOIN users p ON p.svp_user_id=w.approver_id LEFT JOIN device d ON d.svp_device_id=w.device_id WHERE w.id=:id', ['id' => $id])->fetch();
-        if (!$row || !self::canRead($row, $user)) throw new RuntimeException('ไม่พบรายการหรือคุณไม่มีสิทธิ์เข้าถึง');
+        if (!$row || !self::canRead($row, $user)) throw new OutOfBoundsException('ไม่พบรายการหรือคุณไม่มีสิทธิ์เข้าถึง');
         $row['machine_form'] = $row['kind'] === 'ticket' && $row['category'] === 'machine' ? (new MachineRepairForm())->load($id) : null;
         return $row;
     }
 
     public function people(bool $approvers = false): array
     {
-        return $this->query("SELECT svp_user_id,first_name,last_name,user_role,is_active,svp_department_id FROM users WHERE is_active=1" . ($approvers ? " AND user_role IN ('admin','manager')" : '') . ' ORDER BY first_name')->fetchAll();
+        $people = $this->query("SELECT svp_user_id,first_name,last_name,user_role,is_active,svp_department_id FROM users WHERE is_active=1" . ($approvers ? " AND user_role IN ('admin','manager')" : '') . ' ORDER BY first_name')->fetchAll();
+        return $approvers ? array_values(array_filter($people, [self::class, 'canApprove'])) : $people;
     }
 
     public static function canAssignTo(array $item, array $person): bool
@@ -109,10 +120,10 @@ class WorkItem extends Model
         return array_values(array_filter($this->people(), static fn($person) => self::canAssignTo($item, $person)));
     }
 
-    private function activeUser(int $id, bool $approver = false): void
+    private function requireApprover(int $id): void
     {
-        $sql = "SELECT svp_user_id FROM users WHERE svp_user_id=:id AND is_active=1" . ($approver ? " AND user_role IN ('admin','manager')" : '');
-        if (!$this->query($sql, ['id' => $id])->fetch()) throw new RuntimeException('ผู้รับผิดชอบหรือผู้อนุมัติไม่พร้อมใช้งาน');
+        $person = $this->query('SELECT user_role,is_active,svp_department_id FROM users WHERE svp_user_id=:id FOR UPDATE', ['id' => $id])->fetch();
+        if (!$person || !self::canApprove($person)) throw new RuntimeException('ผู้อนุมัติไม่พร้อมใช้งาน กรุณาเลือกผู้อนุมัติคนอื่น');
     }
 
     private function event(int $id, int $actor, string $action, string $body): void
@@ -148,17 +159,17 @@ class WorkItem extends Model
         if ($device && !$this->query('SELECT svp_device_id FROM device WHERE svp_device_id=:id AND is_active=1', ['id' => $device])->fetch()) throw new RuntimeException('ไม่พบอุปกรณ์ที่ใช้งานอยู่');
         if ($kind === 'request') {
             if (!$approver || $approver === (int)$user['svp_user_id']) throw new RuntimeException('เลือกผู้อนุมัติคนอื่นที่มีสิทธิ์ผู้จัดการหรือผู้ดูแล');
-            $this->activeUser($approver, true);
         }
         $due = Portal::text($data, 'due_date', 10, false);
         if ($due !== '' && (!Validation::date($due) || $due < Portal::today())) throw new RuntimeException('วันที่ต้องการต้องเป็นวันนี้หรือวันถัดไป');
         $payload = ['kind' => $kind, 'title' => $title, 'description' => $description, 'category' => $category, 'priority' => $priority, 'device_id' => $device, 'location' => Portal::text($data, 'location', 200, false), 'requester_id' => (int)$user['svp_user_id'], 'approver_id' => $kind === 'request' ? $approver : null, 'status' => $kind === 'ticket' ? 'open' : 'pending', 'due_date' => ($machineForm !== null ? $machineForm['access_date'] : $due) ?: null, 'attachment_path' => $file['stored_path'] ?? null, 'attachment_name' => $file['original_name'] ?? null, 'created_at' => Portal::now(), 'updated_at' => Portal::now()];
         $this->db->beginTransaction();
         try {
+            if ($kind === 'request') $this->requireApprover($approver);
             $id = $this->insert($payload);
             if ($machineForm !== null) (new MachineRepairForm())->createFor($id, $machineForm);
             $this->event($id, (int)$user['svp_user_id'], 'create', 'สร้างรายการ');
-            $recipients = $kind === 'request' ? [$approver] : array_column(array_filter($this->people(true), [self::class, 'managesTickets']), 'svp_user_id');
+            $recipients = $kind === 'request' ? [$approver] : array_column($this->people(true), 'svp_user_id');
             $this->notify($id, $recipients, (int)$user['svp_user_id'], 'รายการใหม่ #' . $id . ' ' . $title);
             $this->db->commit();
             return $id;
@@ -180,7 +191,7 @@ class WorkItem extends Model
         try {
             $row = $this->query('SELECT * FROM work_items WHERE id=:id FOR UPDATE', ['id' => $id])->fetch();
             if (!$row || !self::canRead($row, $user)) throw new RuntimeException('ไม่พบรายการหรือไม่มีสิทธิ์');
-            if ((int)$row['version'] !== $version) throw new RuntimeException('รายการถูกแก้ไขแล้ว กรุณาโหลดหน้าใหม่ก่อนทำรายการ');
+            if ((int)$row['version'] !== $version) throw new RuntimeException('มีผู้แก้ไขรายการนี้แล้ว กรุณาตรวจสอบข้อมูลล่าสุดก่อนบันทึกอีกครั้ง', 409);
             if ($action !== 'comment' && !in_array($action, self::actions($row, $user), true)) throw new RuntimeException('ไม่มีสิทธิ์ทำรายการนี้ในสถานะปัจจุบัน');
             $form = $row['kind'] === 'ticket' && $row['category'] === 'machine' ? (new MachineRepairForm())->load($id) : null;
             $section = null;
@@ -236,7 +247,9 @@ class WorkItem extends Model
             [$where, $params] = $this->scope($user, $kind);
             $counts[$kind] = (int)$this->query("SELECT COUNT(*) FROM work_items w WHERE {$where} AND w.status IN ('open','in_progress','resolved','pending')", $params)->fetchColumn();
         }
-        $counts['approval'] = (int)$this->query("SELECT COUNT(*) FROM work_items WHERE kind='request' AND status='pending' AND approver_id=:id", ['id' => $user['svp_user_id']])->fetchColumn();
+        $counts['approval'] = self::canApprove($user)
+            ? (int)$this->query("SELECT COUNT(*) FROM work_items WHERE kind='request' AND status='pending' AND approver_id=:id", ['id' => $user['svp_user_id']])->fetchColumn()
+            : 0;
         $counts['unread'] = (new PortalNotification())->unread((int)$user['svp_user_id'], DccWorkspace::restricted($user));
         return $counts;
     }

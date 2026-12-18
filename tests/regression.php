@@ -3,6 +3,8 @@ if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
 }
+// Suites requiring this file also test HTTP response codes after these checks.
+if (ob_get_level() === 0) ob_start();
 // Isolated tests: no production config, credentials, database, or uploads are used.
 define('BASE_PATH', dirname(__DIR__));
 define('APP_URL', '/svp_intranet/public');
@@ -151,5 +153,7 @@ check(substr_count($html, 'list-group-item') === 1, 'history displayed once');
 check(str_contains($html, 'multipart/form-data') && str_contains($html, '/pm-records/1/attachment'), 'upload form and authenticated link');
 check(!str_contains($html, '<script>alert(1)</script>'), 'record title escaped');
 check(str_contains(render('pm_records/index', ['records' => []]), 'colspan="6"'), 'empty history page renders');
-foreach (require BASE_PATH . '/app/Config/routes.php' as $route) check(method_exists($route[0], $route[1]), 'route handler exists');
+foreach (require BASE_PATH . '/app/Config/routes.php' as $pattern => $route) {
+    check(method_exists($route[0], $route[1]) && (new ReflectionMethod($route[0], $route[1]))->isPublic(), 'route handler for ' . $pattern);
+}
 echo "PASS: {$checks} regression checks (isolated SQLite; MySQL locking not simulated).\n";

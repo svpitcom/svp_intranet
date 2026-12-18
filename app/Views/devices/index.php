@@ -1,15 +1,19 @@
 <?php
+$group = $group ?? '';
+$searchPath = '/devices';
+$searchExtra = $group !== '' ? ['group' => $group] : [];
+$search = $search ?? Search::term();
 $currentUser = Session::get('user');
 $isAdmin = ($currentUser['user_role'] ?? '') === 'admin';
 $nextDir = $dir === 'asc' ? 'desc' : 'asc';
 
 /** สร้าง URL หน้าอื่น โดยคง sort/dir และคำค้นเดิมไว้เสมอ */
-$pageUrl = function (int $page, string $sort, string $dir): string {
+$pageUrl = function (int $page, string $sort, string $dir) use ($searchExtra, $search): string {
     return APP_URL . '/devices?' . http_build_query([
         'page' => $page,
         'sort' => $sort,
         'dir'  => $dir,
-    ]) . Search::suffix();
+    ] + $searchExtra + ['search' => $search]);
 };
 
 /** ลิงก์หัวตารางสำหรับเรียงลำดับ */
@@ -39,6 +43,12 @@ $sortLink = function (string $column, string $label, string $sort, string $dir, 
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
+        <?php if ($group !== ''): ?>
+            <h1 class="h4"><?= ['it'=>'อุปกรณ์ IT', 'machine'=>'เครื่องจักร', 'unclassified'=>'ยังไม่จัดกลุ่ม'][$group] ?></h1>
+            <a href="<?= APP_URL ?>/devices">ทะเบียนรวม</a>
+        <?php elseif (ItDeviceAccess::allows($currentUser)): ?>
+            <a class="btn btn-outline-primary btn-sm me-2" href="<?= APP_URL ?>/it-devices">อุปกรณ์ IT</a>
+        <?php endif; ?>
         <span class="text-muted small">ทั้งหมด <?= number_format($totalDevices) ?> รายการ</span>
     </div>
     <?php if ($isAdmin): ?>
@@ -49,6 +59,7 @@ $sortLink = function (string $column, string $label, string $sort, string $dir, 
 </div>
 
 <?php
+$searchTermOverride = $search;
 $searchPlaceholder = 'ชื่ออุปกรณ์, Serial, ยี่ห้อ, แผนก หรือผู้ถือครอง';
 $resultCount = $totalDevices;
 require BASE_PATH . '/app/Views/partials/search.php'; ?>
@@ -64,7 +75,7 @@ require BASE_PATH . '/app/Views/partials/search.php'; ?>
                 <input type="hidden" name="_csrf" value="<?= htmlspecialchars(Session::csrfToken(), ENT_QUOTES, 'UTF-8') ?>">
                 <button class="btn btn-outline-success" type="submit">นำเข้าการแก้ไขจาก Excel</button>
             </form>
-            <p class="small text-muted mt-2 mb-0">ส่งออกจะอัปเดตไฟล์ DEMO ด้วยข้อมูลทั้งหมดจาก Intranet ส่วนการนำเข้าจะเพิ่มแถวที่เว้นรหัสอุปกรณ์ หรือแก้รายการเดิมตามรหัส ตรวจประเภท แผนก และชื่อผู้รับผิดชอบให้ตรงกับข้อมูลใน Intranet ก่อนนำเข้า ระบบไม่นำการลบแถวไปลบอุปกรณ์</p>
+            <p class="small text-muted mt-2 mb-0">ส่งออกจากทะเบียนทั้งหมด เว้นรหัสเพื่อเพิ่มเครื่องหรือใช้รหัสเดิมเพื่อแก้ไข แผนกต้องตรงกับผู้ถือครอง หากไม่มีผู้ถือครองให้เว้นแผนกว่าง การลบแถวจะไม่ลบอุปกรณ์ หากไฟล์ยังไม่ได้รับรหัสใหม่ให้ตรวจทะเบียนก่อนนำเข้าซ้ำ</p>
         </div>
     <?php endif; ?>
     <div class="table-responsive">

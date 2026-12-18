@@ -167,40 +167,49 @@ class SharePointClient
 
     public function syncDeviceDemo(array $devices, ?string $expectedETag = null): array
     {
-        if (!$this->canExport()) throw new RuntimeException('กรุณาตั้งค่าการเชื่อมต่อ SharePoint ก่อน');
-        if ($this->departmentTarget && $expectedETag === null) {
-            $result = $this->graph('PUT', $this->drivePath() . '/items/' . rawurlencode($this->config['export_folder_id']) . ':/' . rawurlencode(self::DEVICE_DEMO_NAME) . ':/content', DeviceWorkbook::build($devices), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-            if (empty($result['id'])) throw new RuntimeException('SharePoint ยังไม่ยืนยันไฟล์อุปกรณ์ที่ส่งออก');
-            return $result;
-        }
-        $path = $this->drivePath() . '/items/' . rawurlencode($this->config['export_folder_id']) . ':/' . rawurlencode(self::DEVICE_DEMO_NAME);
-        $item = $this->graph('GET', $path . '?$select=id,name,eTag,parentReference');
-        if (($item['name'] ?? '') !== self::DEVICE_DEMO_NAME || empty($item['id']) || empty($item['eTag']) || ($item['parentReference']['id'] ?? '') !== $this->config['export_folder_id']) throw new RuntimeException('ไม่พบไฟล์ Excel ทดสอบที่ตรงกับปลายทาง กรุณาตรวจโฟลเดอร์');
-        if ($expectedETag !== null && !hash_equals($expectedETag, (string) $item['eTag'])) throw new RuntimeException('Excel ถูกแก้ไขหลังจากดาวน์โหลดนำเข้า กรุณาตรวจไฟล์แล้วกดนำเข้าอีกครั้ง');
-        if (preg_match('/[\r\n]/', $item['eTag'])) throw new RuntimeException('ข้อมูลเวอร์ชันไฟล์ไม่ถูกต้อง');
-        $body = DeviceWorkbook::build($devices);
-        $result = $this->request('PUT', self::GRAPH . $this->drivePath() . '/items/' . rawurlencode($item['id']) . '/content', ['Authorization: Bearer ' . $this->accessToken(), 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'If-Match: ' . $item['eTag']], $body);
-        if (($result['id'] ?? '') !== $item['id']) throw new RuntimeException('ยังยืนยันผลอัปเดต Excel ไม่ได้ กรุณาตรวจไฟล์ปลายทางก่อนส่งซ้ำ');
-        return $result;
+        return $this->syncWorkbook(self::DEVICE_DEMO_NAME, $expectedETag, static fn() => DeviceWorkbook::build($devices));
     }
 
     /** Upload the dedicated user workbook. This contains account metadata only, never passwords. */
     public function syncUserDemo(array $users, ?string $expectedETag = null): array
     {
+        return $this->syncWorkbook(self::USER_DEMO_NAME, $expectedETag, static fn() => UserWorkbook::build($users));
+    }
+
+    /** Read metadata before building the file. A failed write-back must never fall back to a new upload. */
+    private function syncWorkbook(string $name, ?string $expectedETag, callable $build): array
+    {
         if (!$this->canExport()) throw new RuntimeException('กรุณาตั้งค่าการเชื่อมต่อ SharePoint ก่อน');
-        $body = UserWorkbook::build($users);
-        $target = $this->drivePath() . '/items/' . rawurlencode($this->config['export_folder_id']) . ':/' . rawurlencode(self::USER_DEMO_NAME) . ':/content';
-        if ($expectedETag === null) {
-            $result = $this->request('PUT', self::GRAPH . $target, ['Authorization: Bearer ' . $this->accessToken(), 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], $body);
-        } else {
-            $path = $this->drivePath() . '/items/' . rawurlencode($this->config['export_folder_id']) . ':/' . rawurlencode(self::USER_DEMO_NAME);
+        $folder = $this->config['export_folder_id'];
+        $path = $this->drivePath() . '/items/' . rawurlencode($folder) . ':/' . rawurlencode($name);
+        $headers = ['Authorization: Bearer ' . $this->accessToken(), 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
+        try {
             $item = $this->graph('GET', $path . '?$select=id,name,eTag,parentReference');
-            if (($item['name'] ?? '') !== self::USER_DEMO_NAME || empty($item['id']) || empty($item['eTag']) || ($item['parentReference']['id'] ?? '') !== $this->config['export_folder_id']) throw new RuntimeException('ไม่พบไฟล์ Excel ผู้ใช้งาน DEMO ที่ต้องการอัปเดต');
-            if (preg_match('/[\r\n]/', (string)$item['eTag'])) throw new RuntimeException('ข้อมูลเวอร์ชันไฟล์ Excel ผู้ใช้งานไม่ถูกต้อง');
-            if (!hash_equals($expectedETag, (string)$item['eTag'])) throw new RuntimeException('Excel ผู้ใช้งานถูกแก้ไขหลังดาวน์โหลด กรุณานำเข้าอีกครั้ง');
-            $result = $this->request('PUT', self::GRAPH . $this->drivePath() . '/items/' . rawurlencode($item['id']) . '/content', ['Authorization: Bearer ' . $this->accessToken(), 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'If-Match: ' . $expectedETag], $body);
+        } catch (RuntimeException $e) {
+            if ($e->getCode() !== 404 || $expectedETag !== null || (!$this->departmentTarget && $name === self::DEVICE_DEMO_NAME)) {
+                throw $e;
+            }
+            $item = null;
         }
-        if (empty($result['id']) || (isset($result['name']) && $result['name'] !== self::USER_DEMO_NAME)) throw new RuntimeException('SharePoint ยังไม่ยืนยันไฟล์ผู้ใช้งานที่ส่งออก');
+        if ($item === null) {
+            $target = $path . ':/content?@microsoft.graph.conflictBehavior=fail';
+            $headers[] = 'If-None-Match: *';
+        } else {
+            if (($item['name'] ?? '') !== $name || empty($item['id']) || ($item['parentReference']['id'] ?? '') !== $folder) {
+                throw new RuntimeException('ไฟล์ Excel ไม่ตรงกับปลายทางที่กำหนด กรุณาตรวจสอบไฟล์และโฟลเดอร์');
+            }
+            $etag = $item['eTag'] ?? null;
+            if (!is_string($etag) || $etag === '' || preg_match('/[\r\n]/', $etag)) throw new RuntimeException('ข้อมูลเวอร์ชันไฟล์ไม่ถูกต้อง');
+            if ($expectedETag !== null && !hash_equals($expectedETag, $etag)) {
+                throw new RuntimeException('Excel เปลี่ยนหลังดาวน์โหลด กรุณาเปรียบเทียบการแก้ไขก่อนส่งออกอีกครั้ง', 412);
+            }
+            $target = $this->drivePath() . '/items/' . rawurlencode($item['id']) . '/content';
+            $headers[] = 'If-Match: ' . $etag;
+        }
+        $result = $this->request('PUT', self::GRAPH . $target, $headers, $build());
+        if (empty($result['id']) || ($item !== null && $result['id'] !== $item['id']) || ($result['name'] ?? $name) !== $name) {
+            throw new RuntimeException('ยังยืนยันผลอัปเดต Excel ไม่ได้ กรุณาตรวจไฟล์ปลายทางก่อนส่งซ้ำ');
+        }
         return $result;
     }
 
@@ -330,12 +339,12 @@ class SharePointClient
                 401 => 'ยืนยันตัวตน Microsoft ไม่สำเร็จ กรุณาตรวจสอบ Client ID และอายุ Client Secret',
                 403 => 'ไม่มีสิทธิ์ SharePoint กรุณาตรวจสอบ Admin consent และสิทธิ์ของ Site',
                 404 => 'ไม่พบ Site, Document Library หรือโฟลเดอร์ที่ระบุ',
-                412 => 'ไฟล์ Excel ถูกแก้ไขระหว่างส่งข้อมูล กรุณาตรวจไฟล์แล้วลองใหม่',
+                409, 412 => 'ไฟล์ Excel ถูกแก้ไขระหว่างส่งข้อมูล กรุณาสำรองและเปรียบเทียบการแก้ไขก่อนส่งออกอีกครั้ง',
                 423 => 'ไฟล์ Excel ถูกล็อก กรุณาปิดไฟล์แล้วลองใหม่',
                 429 => 'Microsoft จำกัดจำนวนคำขอ กรุณารอสักครู่แล้วลองใหม่',
                 default => 'เชื่อมต่อ Microsoft ไม่สำเร็จ กรุณาลองใหม่ภายหลัง',
             };
-            throw new RuntimeException($message . ' (HTTP ' . $status . ')');
+            throw new RuntimeException($message . ' (HTTP ' . $status . ')', $status);
         }
         $data = json_decode($response['body'], true);
         if (!is_array($data)) throw new RuntimeException('Microsoft ส่งข้อมูลตอบกลับไม่ถูกต้อง');

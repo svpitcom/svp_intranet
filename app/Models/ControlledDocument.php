@@ -47,9 +47,9 @@ class ControlledDocument extends Model
             if ($id !== null) {
                 $old = $this->query('SELECT * FROM controlled_documents WHERE id=:id FOR UPDATE', ['id' => $id])->fetch();
                 if (!$old) throw new RuntimeException('ไม่พบเอกสารนี้');
-                if ((int)$old['version'] !== $version) throw new RuntimeException('มีผู้แก้ไขเอกสารนี้แล้ว กรุณาเปิดหน้าใหม่ก่อนบันทึก');
+                if ((int)$old['version'] !== $version) throw new RuntimeException('มีผู้แก้ไขเอกสารนี้แล้ว กรุณาเปิดหน้าใหม่ก่อนบันทึก', 409);
             }
-            if ($this->query('SELECT id FROM controlled_documents WHERE code=:code AND id<>:id', ['code' => $data['code'], 'id' => $id ?? 0])->fetch()) throw new RuntimeException('รหัสเอกสารนี้มีอยู่แล้ว กรุณาแก้ไขรายการเดิม');
+            if ($this->query('SELECT id FROM controlled_documents WHERE code=:code AND id<>:id', ['code' => $data['code'], 'id' => $id ?? 0])->fetch()) throw new RuntimeException('รหัสเอกสารนี้มีอยู่แล้ว กรุณาแก้ไขรายการเดิม', 409);
             $data += ['updated_by' => $actor, 'updated_at' => $now, 'version' => $id === null ? 1 : $version + 1];
             if ($id === null) {
                 $data['created_at'] = $now;
@@ -65,7 +65,12 @@ class ControlledDocument extends Model
             return $id;
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) $this->db->rollBack();
-            if ($e instanceof PDOException) throw new RuntimeException('บันทึกไม่สำเร็จ กรุณาตรวจรหัสเอกสารซ้ำหรือข้อมูลที่ยาวเกินกำหนด');
+            if ($e instanceof PDOException && ($e->errorInfo[1] ?? 0) === 1062) {
+                throw new RuntimeException('ข้อมูลทะเบียนซ้ำ กรุณาตรวจรหัสเอกสาร', 409, $e);
+            }
+            if ($e instanceof PDOException && $e->getCode() === '22001') {
+                throw new RuntimeException('ข้อมูลยาวเกินขนาดที่กำหนด', 422, $e);
+            }
             throw $e;
         }
     }

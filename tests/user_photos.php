@@ -39,7 +39,7 @@ $socket=stream_socket_server('tcp://127.0.0.1:0');
 $address=stream_socket_get_name($socket,false);
 fclose($socket);
 putenv('SVP_PHOTO_TEST_ROOT='.$dir);
-$proc=proc_open([PHP_BINARY,'-d','upload_tmp_dir='.$dir,'-S',$address,__FILE__],[0=>['pipe','r'],1=>['file',$dir.'/log','a'],2=>['file',$dir.'/log','a']],$pipes);
+$proc=proc_open([PHP_BINARY,'-d','upload_tmp_dir="'.str_replace('\\','/',realpath($dir)).'"','-S',$address,__FILE__],[0=>['pipe','r'],1=>['file',$dir.'/log','a'],2=>['file',$dir.'/log','a']],$pipes);
 try {
     fclose($pipes[0]);
     for($i=0;$i<60;$i++){

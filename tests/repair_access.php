@@ -52,6 +52,19 @@ $dccManager=array_replace($dcc,['user_role'=>'manager']);
 check(!WorkItem::managesTickets($dccManager),'DCC access does not grant global repair management');
 denied(fn()=>$work->detail($newIds[20],$dccManager),'DCC manager cannot inspect unrelated repairs');
 denied(fn()=>$work->createItem('request',$request,$dcc),'DCC request creation remains blocked');
+$db->exec("UPDATE users SET user_role='manager' WHERE svp_user_id=24");
+check(!in_array(24,array_column($work->people(true),'svp_user_id')),'DCC manager excluded from approver list');
+$dccRequest=array_replace($request,['approver_id'=>'24']);
+$existingRequests=(int)$db->query("SELECT COUNT(*) FROM work_items WHERE kind='request'")->fetchColumn();
+denied(fn()=>$work->createItem('request',$dccRequest,$owner),'DCC manager rejected even when submitted directly');
+check((int)$db->query("SELECT COUNT(*) FROM work_items WHERE kind='request'")->fetchColumn()===$existingRequests,'invalid approver leaves no pending request');
+$db->exec('UPDATE users SET svp_department_id=13 WHERE svp_user_id=4');
+check(in_array(4,array_column($work->people(true),'svp_user_id')),'DCC admin still eligible');
+$dccAdminRequest=$work->createItem('request',array_replace($request,['approver_id'=>'4']),$owner);
+$work->act($dccAdminRequest,(new User())->findById(4),'approve',1,'',null);
+check($work->detail($dccAdminRequest,$owner)['status']==='approved','DCC admin can complete approval');
+$db->exec('UPDATE users SET svp_department_id=1 WHERE svp_user_id=4');
+$db->exec("UPDATE users SET user_role='user' WHERE svp_user_id=24");
 $db->exec('UPDATE work_items SET approver_id=24 WHERE id='.$rid);
 denied(fn()=>$work->detail($rid,$dccManager),'shared detail route cannot expose request');
 denied(fn()=>$work->act($rid,$dccManager,'approve',2,'test',null),'shared action route cannot approve request');
@@ -86,5 +99,14 @@ http_response_code(200); ob_start(); $router->dispatch('GET','/tickets'); $queue
 check(http_response_code()===200 && str_contains($queueHtml,'Machine queue test') && str_contains($queueHtml,'เครื่องจักรทั้งหมด'),'Maintenance page renders team queue');
 ob_start(); $router->dispatch('GET','/work/'.$machineTicket); $queueDetail=ob_get_clean();
 check(http_response_code()===200 && str_contains($queueDetail,'Machine queue test'),'Maintenance detail route matches listing access');
+$db->exec('ALTER TABLE work_items RENAME TO test_work_items');
+try {
+    (new RepairAccessHarness())->show((string)$machineTicket);
+    check(false,'SQL failure must reach central handler');
+} catch (PDOException $e) {
+    check(http_response_code()!==404,'SQL failure is not a missing ticket');
+} finally {
+    $db->exec('ALTER TABLE test_work_items RENAME TO work_items');
+}
 echo 'PASS: '.($checks-$start)." repair access checks (isolated fixtures; no live tickets or messages).\n";
 ob_end_flush();

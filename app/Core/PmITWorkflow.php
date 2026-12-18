@@ -421,6 +421,11 @@ final class PmITWorkflow
         if (!in_array($r['status'], ['draft', 'rejected'], true)) throw new DomainException('งานนี้ส่งตรวจหรืออนุมัติแล้ว ไม่สามารถแก้ไขได้');
         return $r;
     }
+    private function actorName(): string
+    {
+        $name = trim(($this->user['first_name'] ?? '').' '.($this->user['last_name'] ?? ''));
+        return $name !== '' ? $name : 'ID '.$this->actor;
+    }
     public function start(int $id, string $confirmedDate = ''): int
     {
         return $this->tx(function () use ($id, $confirmedDate) {
@@ -483,14 +488,33 @@ final class PmITWorkflow
                 ]);
             }
             $this->schedules->update($id, ['status' => 'in_progress', 'assigned_to' => $this->actor, 'started_at' => $now->format('Y-m-d H:i:s')]);
-            $this->log('record', $rid, 'start', null, $v + ['scheduled_date' => $s['scheduled_date'], 'early_start' => $early]);
+            $this->log('record', $rid, 'start', null, $v + [
+                'scheduled_date' => $s['scheduled_date'], 'early_start' => $early,
+                'report' => ['serial' => trim((string)($d['serial_number'] ?? '')) ?: '—', 'inspector' => $this->actorName()]
+            ]);
             return $rid;
         });
     }
     public function record(int $id, bool $lockRecipient = false): array
     {
+        // Read the round first so a concurrent resubmission cannot give an old form a newer token.
+        $round = $this->audit->latestSubmission($id);
         $r = $this->records->requireRow($id);
+        $bundle = $this->recordBundle($id, $r, $round, $lockRecipient);
+        $bundle['editable'] = $this->canInspect($r) && in_array($r['status'], ['draft', 'rejected'], true);
+        $bundle['rejection'] = '';
+        if ($r['status'] === 'rejected') {
+            $rejection = $this->audit->rejection($id);
+            $bundle['rejection'] = $rejection['reason'];
+            // Legacy rejections kept the previous name. Allow an explicit new draft entry, even the same name.
+            if (!$rejection['saved_again']) $bundle['record']['user_acknowledged_by'] = null;
+        }
+        return $bundle;
+    }
+    private function recordBundle(int $id, array $r, int $round, bool $lockRecipient): array
+    {
         $bundle = [
+            'submission_id' => $round,
             'record' => $r,
             'answers' => $this->answers->forRecord($id),
             'operations' => $this->operations->forRecord($id),
@@ -498,8 +522,15 @@ final class PmITWorkflow
         ];
         $bundle['recipient'] = $this->devices->recipient((int)$r['eq_device_id'], $lockRecipient);
         $bundle['etag'] = hash('sha256', self::json($bundle));
-        $bundle['editable'] = $this->canInspect($r) && in_array($r['status'], ['draft', 'rejected'], true);
-        $bundle['rejection'] = $r['status'] === 'rejected' ? $this->audit->rejection($id) : '';
+        return $bundle;
+    }
+    private function editableBundle(int $id, array $data, bool $lockRecipient = false): array
+    {
+        $r = $this->editable($id);
+        $bundle = $this->recordBundle($id, $r, $this->audit->latestSubmission($id), $lockRecipient);
+        if (!is_string($data['etag'] ?? null) || !hash_equals($bundle['etag'], $data['etag'])) {
+            throw new DomainException('ข้อมูลถูกเปลี่ยนแล้ว กรุณาตรวจข้อมูลล่าสุดก่อนบันทึกอีกครั้ง', 409);
+        }
         return $bundle;
     }
     private static function inspectionTimes(array $data, array $old, bool $submit): array
@@ -534,11 +565,10 @@ final class PmITWorkflow
     public function saveAnswers(int $id, array $data, bool $submit = false): void
     {
         $this->tx(function () use ($id, $data, $submit) {
-            $old = $this->editable($id);
             $notify = $submit && ($data['notify_owner'] ?? '') === '1';
-            $bundle = $this->record($id, $notify);
+            $bundle = $this->editableBundle($id, $data, $notify);
+            $old = $bundle['record'];
             if ($notify && !$bundle['recipient']) throw new DomainException('ไม่พบผู้ใช้งานเครื่องที่เปิดใช้งาน กรุณาตรวจทะเบียนอุปกรณ์');
-            if (!hash_equals($bundle['etag'], self::str($data, 'etag', 64))) throw new DomainException('ข้อมูลถูกเปลี่ยนแล้ว กรุณาตรวจข้อมูลล่าสุดก่อนบันทึกอีกครั้ง', 409);
             $times = self::inspectionTimes($data, $old, $submit);
             $incoming = $data['answers'] ?? [];
             if (!is_array($incoming)) throw new DomainException('รูปแบบคำตอบไม่ถูกต้อง');
@@ -546,6 +576,12 @@ final class PmITWorkflow
             if (array_diff(array_map('strval', array_keys($incoming)), $known)) throw new DomainException('มีหัวข้อตรวจที่ไม่ใช่ของงานนี้');
             if (array_diff($known, array_map('strval', array_keys($incoming)))) throw new DomainException('ข้อมูล Checklist ส่งมาไม่ครบ กรุณาโหลดหน้าใหม่หรือตรวจขีดจำกัดฟอร์มของเซิร์ฟเวอร์');
             $counts = ['normal'=>0, 'abnormal'=>0, 'na'=>0, ''=>0];
+            $operations = array_column($bundle['operations'], null, 'pm_operations_id');
+            $linked = [];
+            foreach ($operations as $op) {
+                $source = PmOperation::sourceItem($op);
+                if ($source !== null) $linked[$source] = $op;
+            }
             foreach ($bundle['answers'] as $item) {
                 $iid = (int)$item['pm_record_items_id'];
                 $p = PmRecordItem::payload($item);
@@ -571,10 +607,10 @@ final class PmITWorkflow
                 $p['answered'] = $result !== '';
                 $counts[$result]++;
                 $p['value'] = $value;
-                $this->answers->update($iid, ['presence_status' => $presence, 'result' => $result ?: 'na', 'detail' => self::json($p), 'remark' => $remark ?: null]);
+                $answer = ['presence_status' => $presence, 'result' => $result ?: 'na', 'detail' => self::json($p), 'remark' => $remark === '' ? null : $remark];
+                if (array_replace($item, $answer) !== $item) $this->answers->update($iid, $answer);
                 if ($result === 'abnormal') {
-                    $existing = null;
-                    foreach ($this->operations->forRecord($id) as $op) if (PmOperation::sourceItem($op) === $iid) $existing = $op;
+                    $existing = $linked[$iid] ?? null;
                     $operation = [
                         'pm_record_it_id' => $id,
                         'pm_it_name' => $item['topic_snapshot'],
@@ -583,18 +619,20 @@ final class PmITWorkflow
                     ];
                     if (!$existing) {
                         $opid = $this->operations->insert($operation);
+                        $operations[$opid] = $operation;
                         $this->log('operation', $opid, 'create', null, $operation);
                     } elseif ($changedFailure) {
                         $opid = (int)$existing['pm_operations_id'];
-                        $operation += ['result' => null, 'performed_by' => null, 'performed_at' => null];
+                        $operation += ['detail' => null, 'result' => null, 'performed_by' => null, 'performed_at' => null];
                         $this->operations->update($opid, $operation);
+                        $operations[$opid] = $operation;
                         $this->log('operation', $opid, 'reopen', $existing, $operation);
                     }
                 }
             }
             if ($submit) {
-                foreach ($this->operations->forRecord($id) as $op) if ($op['status'] !== 'completed' || $op['result'] !== 'normal') throw new DomainException('ยังมีงานแก้ไขไม่เสร็จหรือผลแก้ไขไม่ผ่าน กรุณาบันทึกฉบับร่างแล้วจัดการงานแก้ไขก่อน');
-                if ($this->operations->forRecord($id) && !$this->attachments->forRecord($id)) throw new DomainException('กรุณาแนบหลักฐานการแก้ไขก่อนส่งตรวจ');
+                foreach ($operations as $op) if ($op['status'] !== 'completed' || $op['result'] !== 'normal') throw new DomainException('ยังมีงานแก้ไขไม่เสร็จหรือผลแก้ไขไม่ผ่าน กรุณาบันทึกฉบับร่างแล้วจัดการงานแก้ไขก่อน');
+                if ($operations && !$bundle['attachments']) throw new DomainException('กรุณาแนบหลักฐานการแก้ไขก่อนส่งตรวจ');
                 $times['status'] = 'submitted';
             }
             $this->records->update($id, $times + ['user_acknowledged_by' => self::str($data, 'user_acknowledged_by', 150, false) ?: null]);
@@ -611,12 +649,15 @@ final class PmITWorkflow
             $this->log('record', $id, $submit ? 'submit' : 'save', ['record' => $old, 'answers' => $bundle['answers']], $after);
         });
     }
-    public function review(int $id, bool $approve, string $reason = ''): void
+    public function review(int $id, bool $approve, int $submissionId, string $reason = ''): void
     {
         $this->manage();
-        $this->tx(function () use ($id, $approve, $reason) {
+        $this->tx(function () use ($id, $approve, $submissionId, $reason) {
             $old = $this->records->requireRow($id, true);
             if ($old['status'] !== 'submitted') throw new DomainException('ตรวจทานได้เฉพาะงานที่ส่งตรวจแล้ว');
+            if ($submissionId <= 0 || $submissionId !== $this->audit->latestSubmission($id)) {
+                throw new DomainException('รอบส่งตรวจไม่ตรงกับข้อมูลล่าสุด กรุณาเปิดผลตรวจใหม่ก่อนตรวจทาน', 409);
+            }
             $reason = self::str(['reason' => $reason], 'reason', 3000, !$approve);
             $v = [
                 'status' => $approve ? 'approved' : 'rejected',
@@ -624,20 +665,24 @@ final class PmITWorkflow
                 'approved_at' => $approve ? date('Y-m-d H:i:s') : null,
                 'manager_id' => $this->actor
             ];
+            if (!$approve) $v['user_acknowledged_by'] = null;
             $this->records->update($id, $v);
             if (!$approve) {
                 $this->db->prepare('UPDATE portal_notifications SET pm_withdrawn=1 WHERE pm_record_id=? AND pm_response_to IS NULL')->execute([$id]);
             }
             $this->schedules->update((int)$old['pm_schedule_it_id'], ['status' => $approve ? 'completed' : 'in_progress', 'completed_at' => $approve ? date('Y-m-d H:i:s') : null]);
-            $this->log('record', $id, $approve ? 'approve' : 'reject', $old, $v + ['reason' => $reason]);
+            $this->log('record', $id, $approve ? 'approve' : 'reject', $old, $v + [
+                'reason' => $reason, 'submission_id' => $submissionId,
+                'report' => $approve ? ['manager' => $this->actorName()] : []
+            ]);
         });
     }
     public function saveOperation(int $record, array $data, int $id = 0): int
     {
         return $this->tx(function () use ($record, $data, $id) {
-            $this->editable($record);
-            $old = $id ? $this->operations->requireRow($id, true) : null;
-            if ($old && (int)$old['pm_record_it_id'] !== $record) throw new DomainException('งานแก้ไขไม่ตรงกับผลตรวจ');
+            $bundle = $this->editableBundle($record, $data);
+            $old = $id ? (array_column($bundle['operations'], null, 'pm_operations_id')[$id] ?? null) : null;
+            if ($id && !$old) throw new DomainException('งานแก้ไขไม่ตรงกับผลตรวจ');
             $v = [
                 'pm_record_it_id' => $record,
                 'pm_it_name' => self::str($data, 'pm_it_name', 255),

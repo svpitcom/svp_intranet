@@ -3,17 +3,21 @@ $escape = static fn($value) => htmlspecialchars((string) $value, ENT_QUOTES, 'UT
 $cards = [
     ['users', 'ผู้ใช้งานที่เปิดใช้งาน', 'people', '/users', 'teal'],
     ['devices', 'อุปกรณ์ที่เปิดใช้งาน', 'laptop', '/devices', 'blue'],
-    ['overdue', 'แผน PM เกินกำหนด', 'exclamation-circle', '/pm-schedules', 'orange'],
-    ['upcoming', 'แผน PM ภายใน 7 วัน', 'calendar2-check', '/pm-schedules', 'teal'],
+    ['overdue', 'แผน PM เดิม เกินกำหนด', 'exclamation-circle', '/pm-schedules', 'orange'],
+    ['upcoming', 'แผน PM เดิม ภายใน 7 วัน', 'calendar2-check', '/pm-schedules', 'teal'],
 ];
 $shortcuts = [
     ['/tickets/create', 'แจ้งซ่อม', 'แจ้งปัญหาและติดตามจนปิดงาน', 'tools'],
     ['/requests/create', 'ยื่นคำขอ', 'ส่งคำขอให้ผู้อนุมัติพิจารณา', 'clipboard-check'],
     ['/devices', 'ทะเบียนอุปกรณ์', 'ค้นหาอุปกรณ์และผู้รับผิดชอบ', 'laptop'],
     ['/users', 'รายชื่อผู้ใช้งาน', 'ข้อมูลบุคลากรในองค์กร', 'people'],
-    ['/pm-schedules', 'แผนบำรุงรักษา', 'ตรวจสอบกำหนดและบันทึก PM', 'calendar2-check'],
-    ['/pm-records', 'ประวัติการทำ PM', 'ดูผลการตรวจและเอกสารแนบ', 'clock-history'],
+    ['/pm-schedules', 'แผนบำรุงรักษาเดิม', 'ตรวจสอบกำหนดและบันทึก PM', 'calendar2-check'],
+    ['/pm-records', 'ประวัติ PM เดิม', 'ดูผลการตรวจและเอกสารแนบ', 'clock-history'],
 ];
+if (isset($pmItStats)) {
+    $shortcuts[] = ['/pm-it/schedules', 'งานตรวจ PM IT', 'ตรวจสอบการนัดหมายและบันทึกผล', 'calendar2-check'];
+    $shortcuts[] = ['/pm-it/records', 'ประวัติ PM IT', 'ดูผลตรวจและสถานะอนุมัติ', 'clock-history'];
+}
 if (DocumentControlAccess::allows($user)) {
     $shortcuts[] = ['/document-control', 'Document Control', 'ทะเบียนเอกสารของ DCC', 'file-earmark-check'];
 }
@@ -39,6 +43,23 @@ if (($user['user_role'] ?? '') === 'admin') {
             <a class="dash-stat" href="<?= APP_URL . $path ?>"><span class="dash-icon <?= $color ?>"><i class="bi bi-<?= $icon ?>" aria-hidden="true"></i></span><strong><?= number_format($stats[$key]) ?></strong><span><?= $label ?></span></a>
         <?php endforeach; ?>
     </div>
+    <?php if (isset($pmItStats)): ?>
+        <section class="dash-panel mb-4" aria-labelledby="dash-pm-it-title">
+            <div class="dash-panel-heading">
+                <div>
+                    <h2 id="dash-pm-it-title">งานตรวจ PM IT</h2>
+                    <p>เฉพาะงานรอตรวจและกำลังดำเนินการ นับตามวันครบกำหนด</p>
+                </div>
+                <a href="<?= APP_URL ?>/pm-it/schedules">ดูงานตรวจ PM IT <span aria-hidden="true">↗</span></a>
+            </div>
+            <div class="d-flex flex-wrap gap-4">
+                <span>เกินกำหนด <strong class="text-danger"><?= number_format($pmItStats['overdue']) ?></strong> งาน</span>
+                <span>ครบกำหนดใน 7 วันรวมวันนี้ <strong><?= number_format($pmItStats['upcoming']) ?></strong> งาน</span>
+            </div>
+        </section>
+    <?php elseif (!empty($pmItUnavailable)): ?>
+        <p class="alert alert-warning">ยังไม่มีตารางงานตรวจ PM IT กรุณาติดต่อผู้ดูแลระบบ</p>
+    <?php endif; ?>
     <?php if (isset($workStats)): ?>
         <div class="dash-section-heading">
             <h2>งานที่เกี่ยวข้องกับคุณ</h2><span>ตามสิทธิ์การเข้าถึง</span>
@@ -63,13 +84,13 @@ if (($user['user_role'] ?? '') === 'admin') {
         <section class="dash-panel" aria-labelledby="dash-pm-title">
             <div class="dash-panel-heading">
                 <div>
-                    <h2 id="dash-pm-title">งาน PM ที่ควรติดตาม</h2>
+                    <h2 id="dash-pm-title">งานจากแผน PM เดิมที่ควรติดตาม</h2>
                     <p>เกินกำหนดและครบกำหนดใน 7 วันรวมวันนี้ · แสดงสูงสุด 6 รายการ</p>
                 </div><a href="<?= APP_URL ?>/pm-schedules">ดูทั้งหมด <span aria-hidden="true">↗</span></a>
             </div>
             <?php if (!$schedules): ?>
                 <div class="dash-empty"><i class="bi bi-check2-circle" aria-hidden="true"></i>
-                    <h3>ไม่มีงาน PM ที่ถึงกำหนดในช่วงนี้</h3>
+                    <h3>ไม่มีงาน PM เดิมที่ถึงกำหนดในช่วงนี้</h3>
                     <p>ตรวจสอบแผนล่วงหน้าเพิ่มเติมได้ที่หน้าแผนบำรุงรักษา</p>
                 </div>
             <?php else: ?>

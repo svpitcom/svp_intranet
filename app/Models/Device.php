@@ -17,14 +17,53 @@ class Device extends Model
         u.svp_department_id,
         d.svp_department_name";
 
-    private const SORTABLE_COLUMNS = [
-        'svp_device_id',
-        'svp_device_name',
-        'brand_name',
-        'is_active',
-        'device_type_name',
-        'svp_department_name',
+    public const SORT_SQL = [
+        'svp_device_id' => 'dv.svp_device_id',
+        'svp_device_name' => 'dv.svp_device_name',
+        'brand_name' => 'dv.brand_name',
+        'is_active' => 'dv.is_active',
+        'device_type_name' => 'dt.svp_device_type_name',
+        'svp_department_name' => 'd.svp_department_name',
     ];
+
+    // The deployed registry has no asset_group. Use the same classification for lists and legacy PM.
+    public const GROUP_SQL = "CASE
+        WHEN LOWER(TRIM(dt.svp_device_type_name)) IN
+            ('desktop','desktops','laptop','notebook','smartphone','monitor','speaker','projector',
+             'printer','router','switch','wi-fi access point','firewall','ups','hub usb') THEN 'it'
+        WHEN LOWER(TRIM(dt.svp_device_type_name)) IN ('machine','machines','เครื่องจักร') THEN 'machine'
+        ELSE 'unclassified' END";
+
+    public static function groupFilter(mixed $value): string
+    {
+        return in_array($value, ['it', 'machine', 'unclassified'], true) ? $value : '';
+    }
+
+    public static function editToken(array $row): string
+    {
+        $keys = ['svp_device_id', 'svp_device_name', 'brand_name', 'model_name', 'serial_number',
+                 'svp_device_type_id', 'svp_user_id', 'location_name', 'is_active'];
+        return hash('sha256', json_encode(array_map(static fn($k) => $row[$k] ?? null, $keys), JSON_THROW_ON_ERROR));
+    }
+
+    public function updateCurrent(int $id, array $data, string $token): bool
+    {
+        $this->db->beginTransaction();
+        try {
+            $lock = $this->db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $row = $this->query('SELECT * FROM device WHERE svp_device_id=?' . $lock, [$id])->fetch();
+            if (!$row || !hash_equals(self::editToken($row), $token)) {
+                $this->db->rollBack();
+                return false;
+            }
+            $saved = $this->update($id, $data);
+            $this->db->commit();
+            return $saved;
+        } catch (Throwable $error) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $error;
+        }
+    }
 
     public function activeForUser(int $userId): array
     {
@@ -46,14 +85,28 @@ class Device extends Model
 
     public function allWithDevice(): array
     {
-        $sql = "SELECT " . self::SELECT_COLUMNS . "
+        $sql = "SELECT " . self::SELECT_COLUMNS . ", " . self::GROUP_SQL . " AS asset_group
                 " . self::FROM_JOINS . "
                 ORDER BY dv.svp_device_name";
         return $this->query($sql)->fetchAll();
     }
 
+    public function insert(array $data): int
+    {
+        self::checkDeviceFields($data);
+        return parent::insert($data);
+    }
+
+    private static function checkDeviceFields(array $data): void
+    {
+        if (array_key_exists('asset_group', $data)) {
+            throw new RuntimeException('กลุ่มอุปกรณ์กำหนดจากประเภทอุปกรณ์ กรุณาลงทะเบียนเครื่องจักรในเมนูเครื่องจักร');
+        }
+    }
+
     public function update(int $id, array $data, string $pk = 'svp_device_id'): bool
     {
+        self::checkDeviceFields($data);
         return parent::update($id, $data, $pk);
     }
 
@@ -63,16 +116,20 @@ class Device extends Model
     }
 
     /** นับจำนวนอุปกรณ์ทั้งหมด (ใช้คำนวณจำนวนหน้า) */
-    public function countAll(string $search = ''): int
+    public function countAll(string $search = '', string $group = ''): int
     {
-        [$where, $params] = $this->searchClause($search);
+        [$where, $params] = $this->searchClause($search, $group);
         return (int) $this->query("SELECT COUNT(*) " . self::FROM_JOINS . " {$where}", $params)->fetchColumn();
     }
 
-    private function searchClause(string $search): array
+    private function searchClause(string $search, string $group): array
     {
         $tokens = preg_split('/\s+/u', trim($search), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $groups = $params = [];
+        if ($group !== '') {
+            $groups[] = self::GROUP_SQL . ' = :asset_group';
+            $params['asset_group'] = $group;
+        }
 
         $columns = [
             'dv.svp_device_name', 'dv.brand_name', 'dv.model_name', 'dv.serial_number',
@@ -96,24 +153,17 @@ class Device extends Model
      * ดึงรายการอุปกรณ์แบบแบ่งหน้า พร้อม sort
      * $page เริ่มที่ 1, $perPage = จำนวนแถวต่อหน้า
      */
-    public function paginate(int $page = 1, int $perPage = 10, string $sort = 'svp_device_id', string $dir = 'asc', string $search = ''): array
+    public function paginate(int $page = 1, int $perPage = 10, string $sort = 'svp_device_id', string $dir = 'asc', string $search = '', string $group = ''): array
     {
-        if (!in_array($sort, self::SORTABLE_COLUMNS, true)) {
-            $sort = 'svp_device_id';
-        }
         $dir = strtolower($dir) === 'desc' ? 'DESC' : 'ASC';
 
         $page = max(1, $page);
         $offset = ($page - 1) * $perPage;
 
-        $sortColumn = match ($sort) {
-            'svp_device_type_name'    => 'dt.svp_device_type_name',
-            'svp_department_name' => 'd.svp_department_name',
-            default               => "dv.{$sort}",
-        };
+        $sortColumn = self::SORT_SQL[$sort] ?? self::SORT_SQL['svp_device_id'];
 
-        [$where, $params] = $this->searchClause($search);
-        $sql = "SELECT " . self::SELECT_COLUMNS . "
+        [$where, $params] = $this->searchClause($search, $group);
+        $sql = "SELECT " . self::SELECT_COLUMNS . ", " . self::GROUP_SQL . " AS asset_group
                 " . self::FROM_JOINS . "
                 {$where}
                 ORDER BY {$sortColumn} {$dir}, dv.svp_device_id ASC

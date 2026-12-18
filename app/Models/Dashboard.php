@@ -1,7 +1,7 @@
 <?php
 class Dashboard extends Model
 {
-    public function overview(string $today): array
+    public function overview(string $today, ?array $user = null): array
     {
         $until = (new DateTimeImmutable($today))->modify('+6 days')->format('Y-m-d');
         $stats = $this->query(
@@ -19,6 +19,28 @@ class Dashboard extends Model
             LEFT JOIN users u ON u.svp_user_id = ps.responsible_user_id
             WHERE ps.is_active = 1 AND ps.next_pm_date <= :until
             ORDER BY ps.next_pm_date, ps.pm_schedule_id LIMIT 6", ['until' => $until])->fetchAll();
-        return ['stats' => array_map('intval', $stats), 'schedules' => $schedules];
+        $result = ['stats' => array_map('intval', $stats), 'schedules' => $schedules];
+        if (ItDeviceAccess::allows($user)) {
+            try {
+                $result['pmItStats'] = $this->pmItStats($today, $until);
+            } catch (PDOException $e) {
+                // Older deployments can have the legacy PM tables only.
+                if ($e->getCode() !== '42S02' && !str_contains($e->getMessage(), 'no such table: pm_schedule_it')) throw $e;
+                $result['pmItUnavailable'] = true;
+            }
+        }
+        return $result;
+    }
+
+    private function pmItStats(string $today, string $until): array
+    {
+        $counts = $this->query(
+            "SELECT COUNT(CASE WHEN due_date < ? THEN 1 END) AS overdue,
+                    COUNT(CASE WHEN due_date >= ? THEN 1 END) AS upcoming
+             FROM pm_schedule_it
+             WHERE status IN ('pending','in_progress') AND due_date <= ?",
+            [$today, $today, $until]
+        )->fetch();
+        return array_map('intval', $counts);
     }
 }

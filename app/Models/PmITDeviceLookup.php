@@ -48,8 +48,15 @@ class PmITDeviceLookup
         if (empty($device['svp_user_id'])) return '';
         return (string)($this->q('SELECT d.svp_department_name FROM users u LEFT JOIN department d ON d.svp_department_id=u.svp_department_id WHERE u.svp_user_id=?', [$device['svp_user_id']])->fetchColumn() ?: '');
     }
-    public function options(): array
+    public function options(array $needed = ['types','devices','users']): array
     {
-        return ['types' => $this->q('SELECT svp_device_type_id,svp_device_type_name FROM device_type ORDER BY svp_device_type_name')->fetchAll(PDO::FETCH_ASSOC), 'devices' => $this->q('SELECT svp_device_id,svp_device_type_id,svp_device_name FROM device WHERE is_active=1 ORDER BY svp_device_name')->fetchAll(PDO::FETCH_ASSOC), 'users' => $this->q("SELECT svp_user_id,first_name,last_name FROM users WHERE is_active=1 AND (user_role='admin' OR svp_department_id=2) ORDER BY first_name")->fetchAll(PDO::FETCH_ASSOC)];
+        $sql = [
+            'types' => 'SELECT svp_device_type_id,svp_device_type_name FROM device_type ORDER BY svp_device_type_name',
+            'devices' => 'SELECT svp_device_id,svp_device_type_id,svp_device_name FROM device WHERE is_active=1 ORDER BY svp_device_name',
+            'users' => "SELECT svp_user_id,first_name,last_name FROM users WHERE is_active=1 AND (user_role='admin' OR svp_department_id=2) ORDER BY first_name"
+        ];
+        $options = [];
+        foreach ($needed as $key) $options[$key] = $this->q($sql[$key])->fetchAll(PDO::FETCH_ASSOC);
+        return $options;
     }
 }

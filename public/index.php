@@ -18,4 +18,5 @@ spl_autoload_register(function ($class) {
     }
 });
 
+set_exception_handler([RequestFailure::class, 'respond']);
 App::run();

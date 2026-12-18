@@ -14,7 +14,14 @@ abstract class PmITController extends Controller
         $this->view('pm_it/' . $view, $data + [
             'canManage' => $wf->canManage(),
             'actor' => (int)$this->currentUser()['svp_user_id'],
-            'options' => $wf->devices->options(),
+            'options' => match ($view) {
+                'batch_form' => $wf->devices->options(),
+                'catalog_form' => $wf->devices->options(['types']),
+                'listing' => ($data['section'] ?? '') === 'schedules' && $wf->canManage()
+                    && in_array('pending', array_column($data['rows'], 'status'), true)
+                    ? $wf->devices->options(['users']) : [],
+                default => [],
+            },
             'pmError' => Session::flash('pm_error'),
             'old' => Session::flash('pm_old') ?? []
         ]);
@@ -23,11 +30,10 @@ abstract class PmITController extends Controller
     {
         try {
             $fn();
-        } catch (Throwable $e) {
-            $status = $e instanceof DomainException ? (in_array($e->getCode(), [403, 404, 409], true) ? $e->getCode() : 422) : 500;
+        } catch (DomainException $e) {
+            $status = in_array($e->getCode(), [403, 404, 409], true) ? $e->getCode() : 422;
             http_response_code($status);
-            if (!($e instanceof DomainException)) error_log('PM IT: ' . $e->getMessage());
-            $this->view('pm_it/error', ['message' => $e instanceof DomainException ? $e->getMessage() : 'อ่านข้อมูล PM ไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อฐานข้อมูล']);
+            $this->view('pm_it/error', ['message' => $e->getMessage()]);
         }
     }
     protected function change(callable $fn, string $fallback, callable|string $success): void
@@ -36,14 +42,13 @@ abstract class PmITController extends Controller
             $result = $fn();
             Session::flash('success', 'บันทึกข้อมูลเรียบร้อย');
             $this->redirect(is_callable($success) ? $success($result) : $success);
-        } catch (Throwable $e) {
-            if ($e instanceof DomainException && $e->getCode() === 403) {
+        } catch (DomainException $e) {
+            if ($e->getCode() === 403) {
                 http_response_code(403);
                 $this->view('pm_it/error', ['message' => $e->getMessage()]);
                 return;
             }
-            if (!($e instanceof DomainException)) error_log('PM IT mutation: ' . $e->getMessage());
-            Session::flash('pm_error', $e instanceof DomainException ? $e->getMessage() : 'บันทึกไม่สำเร็จ กรุณาตรวจสอบเลขที่ซ้ำหรือการเชื่อมต่อฐานข้อมูล');
+            Session::flash('pm_error', $e->getMessage());
             if ($e->getCode() !== 409) Session::flash('pm_old', $_POST);
             $this->redirect($fallback);
         }
@@ -51,6 +56,11 @@ abstract class PmITController extends Controller
     protected function listPage(string $section): void
     {
         $this->read(function () use ($section) {
+            if ($section === 'records') {
+                $result = $this->wf()->records->reportRows($_GET, (int)$this->input('page', '1'));
+                $this->page('listing', compact('section') + $result);
+                return;
+            }
             $all = $this->wf()->$section->listing();
             $filtered = PmITReport::filter($all, $_GET);
             $page = max(1, (int)$this->input('page', '1'));
@@ -69,7 +79,8 @@ abstract class PmITController extends Controller
     {
         $this->read(function () use ($section) {
             if ($section === 'audit' && !$this->wf()->canManage()) throw new DomainException('เฉพาะผู้ดูแลระบบหรือผู้จัดการ IT', 403);
-            $rows = PmITReport::filter($this->wf()->$section->listing(), $_GET);
+            $rows = $section === 'records' ? $this->wf()->records->reportRows($_GET)
+                : PmITReport::filter($this->wf()->$section->listing(), $_GET);
             foreach ($rows as &$r) if (($r['status'] ?? '') === 'draft' && isset($r['published_at'])) $r['published_at'] = '';
             unset($r);
             $this->xlsx('pm-it-' . $section, [PmITReport::SECTIONS[$section][0] => PmITReport::sheet($rows)]);

@@ -1,9 +1,22 @@
 <?php $labels = ['create' => 'สร้างรายการ', 'assign' => 'มอบหมายงาน', 'claim' => 'รับงานและเริ่มซ่อม', 'start' => 'เริ่มดำเนินการ', 'resolve' => 'บันทึกผลซ่อมเสร็จ', 'close' => 'ยืนยันปิดงาน', 'reopen' => 'ส่งกลับแก้ไข', 'cancel' => 'ยกเลิก', 'approve' => 'อนุมัติ', 'reject' => 'ไม่อนุมัติ', 'comment' => 'เพิ่มข้อความ', 'save_repair'=>'บันทึกข้อมูลการซ่อม', 'form_snapshot'=>'ข้อมูลแบบฟอร์ม ณ เวลาบันทึก'];
 $machineForm=$item['machine_form']??null;
-$failedInput=Session::get('work_form_input');
-Session::remove('work_form_input');
-$formInput=is_array($failedInput) && ($failedInput['id']??0)==(int)$item['id'] ? $failedInput['data'] : [];
+$formInput = !empty($conflict) ? [] : ($draft ?? []);
 ?>
+<?php if (!empty($conflict)): ?>
+    <section class="alert alert-warning" role="alert">
+        <h2 class="h5">รายการนี้มีการแก้ไขแล้ว ระบบยังไม่ได้บันทึกข้อมูลของคุณ</h2>
+        <p class="mb-0">แบบฟอร์มด้านล่างแสดงข้อมูลล่าสุด โปรดตรวจสอบและคัดลอกเฉพาะส่วนที่ต้องการแก้ไขก่อนบันทึกอีกครั้ง</p>
+        <?php if ($draft || $note !== ''): ?>
+            <details open class="mt-2">
+                <summary class="fw-bold">ข้อมูลที่คุณกรอกไว้ก่อนหน้า</summary>
+                <?php if ($draft): $snapshot = $draft; require __DIR__ . '/machine_snapshot.php'; endif; ?>
+                <?php if ($note !== ''): ?><p style="white-space:pre-wrap;overflow-wrap:anywhere"><?= Portal::esc($note) ?></p><?php endif; ?>
+            </details>
+        <?php endif; ?>
+    </section>
+<?php elseif (!empty($error)): ?>
+    <div class="alert alert-danger" role="alert"><?= Portal::esc($error) ?></div>
+<?php endif; ?>
 <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
     <div>
         <h1 class="h3">#<?= (int)$item['id'] ?> <?= Portal::esc($item['title']) ?></h1><span class="badge bg-primary"><?= Portal::esc(WorkItem::STATUSES[$item['status']]) ?></span>

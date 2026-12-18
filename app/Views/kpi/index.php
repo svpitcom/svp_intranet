@@ -23,7 +23,7 @@
 <section class="card mb-3"><div class="card-body">
     <div class="d-flex justify-content-between gap-3 flex-wrap">
         <div><h2 class="h5"><?= Portal::esc($row['title']) ?></h2>
-            <p class="small text-muted mb-1"><?= Portal::esc($row['svp_department_name']) ?> · <?= $row['user_id']?Portal::esc($row['first_name'].' '.$row['last_name']):'ระดับแผนก' ?></p>
+            <p class="small text-muted mb-1"><?= Portal::esc($row['svp_department_name']) ?> · ระดับแผนก</p>
             <span class="badge text-bg-light"><?= Portal::esc(Kpi::SOURCES[$row['source']]) ?></span>
         </div>
         <div class="text-end"><strong class="fs-3 text-primary"><?= $row['score']===null?'รอข้อมูล':number_format($row['score'],2) ?></strong><div class="small text-muted">คะแนน / 100 · น้ำหนัก <?= Portal::esc($row['weight']+0) ?></div></div>
@@ -49,7 +49,8 @@
 <details class="card mt-4"><summary class="card-header">สูตรคะแนนและขอบเขตข้อมูลอัตโนมัติ</summary><div class="card-body small">
     <ul><li>ยิ่งมากยิ่งดี: ผลจริง ÷ เป้าหมาย × 100; ยิ่งน้อยยิ่งดี: เป้าหมาย ÷ ผลจริง × 100 (ผลจริงเป็น 0 ได้ 100) จำกัดคะแนนไม่เกิน 100</li>
     <li>คะแนนรวม: ผลรวม (คะแนน × น้ำหนัก) ÷ ผลรวมน้ำหนักของหัวข้อที่มีผล ไม่จำเป็นต้องรวมน้ำหนักเป็น 100</li>
-    <li>PM นับตามวันที่ทำและผู้ทำ PM; สัดส่วนสำเร็จ = บันทึก completed ÷ บันทึก PM ทั้งหมด ไม่ใช่ % ทำตรงเวลาและไม่ใช่จำนวนแผน</li>
+    <li>PM เดิมนับตามวันที่ทำและผู้ทำ PM สัดส่วนสำเร็จคิดจากจำนวนบันทึกที่สำเร็จหารด้วยจำนวนบันทึกทั้งหมดในระบบเดิม</li>
+    <li>PM IT นับเฉพาะรายงานที่อนุมัติแล้วตามวันที่ตรวจและผู้ตรวจ หากอนุมัติภายหลัง ยอดจะเพิ่มในเดือนที่ตรวจ</li>
     <li>งานซ่อมนับตามเดือนที่มีเหตุการณ์ resolve ครั้งแรกต่อใบงาน และผู้กด resolve; เวลาเฉลี่ยเริ่มจากสร้างใบงานจน resolve ครั้งแรก ไม่ใช่เวลาทำงานจริงหรือเวลาหลังเปิดงานซ้ำ</li>
     <li>แผนกอ้างอิงแผนกปัจจุบันของผู้ทำงาน ไม่ใช่แผนกเจ้าของอุปกรณ์; หากย้ายแผนก แก้ไขหรือลบข้อมูลต้นทาง ผลย้อนหลังอาจเปลี่ยน</li>
     <li>เดือนที่ไม่มีรายการ: ตัวนับเป็น 0 แต่อัตรา/ค่าเฉลี่ยเป็น “รอข้อมูล”; เดือนอนาคตไม่คำนวณผลงาน</li></ul>

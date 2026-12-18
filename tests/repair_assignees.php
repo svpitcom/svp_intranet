@@ -17,7 +17,8 @@ foreach ($xpath->query('//select[@name="assignee_id"]/option[@value!=""]') as $o
 check($ids===[23],'actual rendered assignment dropdown filtered');
 check(str_contains($html,'เลือกได้เฉพาะพนักงานแผนก Maintenance'),'restriction explained in UI');
 $_POST=['_csrf'=>Session::csrfToken(),'action'=>'assign','version'=>'1','assignee_id'=>'3'];
-try { $router->dispatch('POST','/work/'.$case.'/action'); } catch(RedirectSignal $e) {}
+ob_start(); $router->dispatch('POST','/work/'.$case.'/action'); $invalidAssignment=ob_get_clean();
+check(http_response_code()===422 && str_contains($invalidAssignment,'กรุณาเลือกผู้รับงานจากแผนก Maintenance'),'invalid assignment shows validation error');
 check($work->detail($case,$manager)['assignee_id']===null,'forged POST cannot bypass dropdown');
 $work->act($case,$admin,'assign',1,'',23);
 check((int)$work->detail($case,$manager)['assignee_id']===23,'admin can assign active Maintenance');

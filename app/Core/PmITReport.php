@@ -10,11 +10,24 @@ final class PmITReport
         'operations' => ['งานแก้ไข', 'pm_operations_id', ['record_no' => 'เลขที่ผลตรวจ', 'pm_it_name' => 'หัวข้อ', 'status' => 'สถานะ', 'result' => 'ผลแก้ไข', 'performed_at' => 'ดำเนินการเมื่อ']],
         'audit' => ['Audit Log', 'pm_audit_log_id', ['entity_type' => 'ประเภทข้อมูล', 'entity_id' => 'รหัสข้อมูล', 'action' => 'การกระทำ', 'performed_by' => 'ผู้ดำเนินการ (ID)', 'created_at' => 'วันเวลา']]
     ];
+    public static function validateFilter(array $filter): void
+    {
+        foreach (['q','status','from','to'] as $key) {
+            if (isset($filter[$key]) && !is_string($filter[$key])) throw new DomainException('ตัวกรองไม่ถูกต้อง');
+        }
+        if (isset($filter['batch_id']) && $filter['batch_id'] !== '' && filter_var($filter['batch_id'], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]) === false) {
+            throw new DomainException('รหัสชุดแผนไม่ถูกต้อง');
+        }
+        foreach (['from','to'] as $key) {
+            if (isset($filter[$key]) && $filter[$key] !== '' && !Validation::date($filter[$key])) throw new DomainException('วันที่ตัวกรองไม่ถูกต้อง');
+        }
+        if (!empty($filter['from']) && !empty($filter['to']) && $filter['from'] > $filter['to']) throw new DomainException('ช่วงวันที่ตัวกรองไม่ถูกต้อง');
+    }
+
     public static function filter(array $rows, array $filter): array
     {
-        $q = trim(is_string($filter['q'] ?? null) ? $filter['q'] : '');
-        foreach (['from', 'to'] as $key) if (!empty($filter[$key]) && (!is_string($filter[$key]) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $filter[$key]))) throw new DomainException('วันที่ตัวกรองไม่ถูกต้อง');
-        if (!empty($filter['from']) && !empty($filter['to']) && $filter['from'] > $filter['to']) throw new DomainException('ช่วงวันที่ตัวกรองไม่ถูกต้อง');
+        self::validateFilter($filter);
+        $q = trim($filter['q'] ?? '');
         return array_values(array_filter($rows, static function ($r) use ($q, $filter) {
             if ($q !== '' && mb_stripos(implode(' ', array_map(static fn($v) => is_scalar($v) ? (string)$v : '', $r)), $q) === false) return false;
             if (!empty($filter['status']) && ($r['status'] ?? '') !== $filter['status']) return false;

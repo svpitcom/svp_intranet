@@ -65,9 +65,20 @@ check($model->find($autoId)['direction']==='lower','automatic direction enforced
 rejectsKpi(fn()=>$model->saveResult($autoId,$admin,['actual'=>'1','note'=>'','version'=>'0']),'automatic result cannot be overridden');
 $future=$model->createDefinition($admin,array_replace($data,['period'=>'2099-12']));
 rejectsKpi(fn()=>$model->saveResult($future,$admin,['actual'=>'1','note'=>'','version'=>'0']),'future result denied');
-class KpiFixture extends Kpi { protected function automatic(string $period,int $dept,?int $person): array { return ['pm_completed'=>5.0,'pm_success_rate'=>null,'tickets_resolved'=>2.0,'repair_hours'=>null]; } }
+class KpiFixture extends Kpi {
+    public int $queries = 0;
+    protected function query(string $sql, array $params = []): PDOStatement {
+        $this->queries++;
+        // SQLite lacks TIMESTAMPDIFF. Keep the production grouping and filters intact.
+        $sql=str_replace('TIMESTAMPDIFF(SECOND,w.created_at,e.created_at)',"(strftime('%s',e.created_at)-strftime('%s',w.created_at))",$sql);
+        return parent::query($sql,$params);
+    }
+}
+$db->exec("CREATE TABLE work_events(id INTEGER PRIMARY KEY,work_id INTEGER,action TEXT,actor_id INTEGER,created_at TEXT);
+CREATE TABLE work_items(id INTEGER PRIMARY KEY,kind TEXT,created_at TEXT)");
 $fixture=new KpiFixture();
 $page=$fixture->listing($admin,$period);
+check($fixture->queries===3,'only queries the requested automatic sources');
 check($page['summaries']['2:0']['filled']<$page['summaries']['2:0']['total'],'missing automatic average makes provisional score');
 $_SESSION['user']=$admin;
 $html=render('kpi/index',$page+['period'=>$period,'user'=>$admin]);
@@ -77,6 +88,7 @@ check(str_contains($html,'name="_csrf"'),'result form has CSRF');
 $form=render('kpi/form',['departments'=>$model->departments($manager),'people'=>$model->people($manager),'data'=>[]]);
 check(str_contains($form,'name="period"')&&str_contains($form,'name="source"'),'definition form renders');
 check(!str_contains($form,'name="user_id"'),'definition form has no personal assessment selector');
+check(str_contains($form,'value="pm_it_approved"'),'PM IT has a distinct KPI source');
 $_SESSION['user']=$worker;
 $workerPage=$fixture->listing($worker,$period);
 $workerHtml=render('kpi/index',$workerPage+['period'=>$period,'user'=>$worker]);
@@ -108,4 +120,30 @@ if (isset($argv[1]) && is_dir($argv[1])) {
         file_put_contents($argv[1].'/'.$file.'.html','<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KPI department test data</title><style>'.$css.'</style><body><main style="padding:24px"><p class="text-muted small">ข้อมูลทดสอบ · ไม่มีการบันทึกลงฐานจริง</p>'.$body.'</main></body></html>');
     }
 }
-echo 'PASS: '.($checks-$start)." KPI checks (isolated SQLite; automatic SQL checked separately).\n";
+$db->exec("CREATE TABLE pm_record(performed_by INTEGER,performed_date TEXT,result_status TEXT);
+CREATE TABLE pm_record_it(inspector_id INTEGER,inspection_date TEXT,status TEXT);
+INSERT INTO pm_record VALUES (2,'2020-01-01','completed'),(2,'2020-01-02','partial'),(2,'2020-02-01','completed');
+INSERT INTO pm_record_it VALUES (2,'2020-01-01','approved'),(2,'2020-01-31','approved'),(2,'2020-01-15','draft'),
+ (2,'2020-02-01','approved'),(2,'2020-01-25','submitted'),(2,'2020-01-27','rejected'),(3,'2020-01-18','approved');
+INSERT INTO work_items VALUES (1,'ticket','2020-01-02 08:00:00'), (2,'ticket','2019-12-29 09:30:00');
+INSERT INTO work_events VALUES (1,2,'resolve',2,'2019-12-30 09:00:00'), (2,2,'resolve',3,'2020-01-06 09:00:00'),
+ (3,1,'resolve',2,'2020-01-02 09:30:00'),(4,1,'resolve',3,'2020-01-07 09:30:00')");
+foreach ([2,6,13] as $dept) {
+    foreach (['pm_completed','pm_success_rate','pm_it_approved','tickets_resolved','repair_hours'] as $source) {
+        $model->createDefinition($admin,array_replace($data,['department_id'=>(string)$dept,'period'=>'2020-01','source'=>$source]));
+    }
+}
+$fixture->queries=0;
+$automatic=$fixture->listing($admin,'2020-01');
+check($fixture->queries===5,'three source queries plus department and definition lookups across all departments');
+$values=[];
+foreach ($automatic['rows'] as $row) $values[$row['department_id']][$row['source']]=$row['actual'];
+check($values[2]['pm_completed']===1.0 && $values[2]['pm_success_rate']===50.0,'legacy PM totals stay isolated');
+check($values[2]['pm_it_approved']===2.0 && $values[6]['pm_it_approved']===1.0,'PM IT counts approved by inspection month and inspector department');
+check($values[2]['tickets_resolved']===1.0 && $values[2]['repair_hours']===1.5 && $values[6]['tickets_resolved']===0.0,'reopened tickets counted only once, including across months');
+check($values[13]['pm_completed']===0.0 && $values[13]['pm_it_approved']===0.0 && $values[13]['pm_success_rate']===null && $values[13]['repair_hours']===null,'empty month counts zero while ratios and means stay pending');
+$model->createDefinition($admin,array_replace($data,['period'=>'2099-12','source'=>'pm_it_approved']));
+$fixture->queries=0;
+$futureRows=$fixture->listing($admin,'2099-12');
+check($fixture->queries===2 && $futureRows['rows'][1]['actual']===null,'future automatic results are pending without querying sources');
+echo 'PASS: '.($checks-$start)." KPI checks (isolated SQLite).\n";

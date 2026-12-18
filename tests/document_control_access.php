@@ -21,19 +21,21 @@ check(!DocumentControlAccess::allows(['user_role' => 'admin', 'is_active' => 0])
 $_SESSION['user'] = $dcc;
 $_SERVER['REQUEST_URI'] = APP_URL . '/document-control';
 $html = render('partials/sidebar', []);
-check(str_contains($html, '/document-control') && !str_contains($html, '/sharepoint'), 'DCC sidebar without admin SharePoint tools');
-$html = render('dashboard/index', ['user' => $dcc, 'today' => '2026-10-07', 'stats' => ['users' => 0, 'devices' => 0, 'overdue' => 0, 'upcoming' => 0], 'schedules' => []]);
-check(str_contains($html, '/document-control') && !str_contains($html, '/sharepoint'), 'DCC dashboard shortcut only');
-$dcc['svp_department_id'] = 2;
-$_SESSION['user'] = $dcc;
-check(!DocumentControlAccess::allows($dcc), 'department change immediately revokes access');
+check(str_contains($html, '/document-control') && str_contains($html, 'SharePoint แผนกของฉัน') && !SharePointAccess::admin($dcc), 'DCC sidebar has only the department browser');
+$html = render('dashboard/dcc', ['user' => $dcc, 'total' => 0, 'counts' => []]);
+check(str_contains($html, '/document-control') && !str_contains($html, '/sharepoint/export'), 'DCC dashboard has no admin exports');
+$_SESSION['user'] = array_replace($dcc, ['svp_department_id' => 2]);
+check(!DocumentControlAccess::allows($_SESSION['user']), 'department change immediately revokes access');
 $html = render('partials/sidebar', []);
 check(!str_contains($html, '/document-control'), 'other department menu hidden');
 $routes = require BASE_PATH . '/app/Config/routes.php';
 foreach ($routes as $route => $handler) {
     if (str_contains($route, '/document-control')) check($handler[2] === ['auth', 'documentControl'], 'all document routes enforce department policy after auth');
 }
-check($routes['GET /sharepoint'][2] === ['auth', 'role:admin'], 'general SharePoint remains admin only');
+check($routes['GET /sharepoint'][2] === ['auth'] && SharePointAccess::department($dcc) === 'DCC', 'department browser limited to DCC');
+foreach (['POST /sharepoint/export','POST /sharepoint/export-tables'] as $route) {
+    check($routes[$route][2] === ['auth', 'role:admin'] && !DccWorkspace::allows($dcc, $route), 'admin only '.$route);
+}
 require BASE_PATH . '/app/Middleware/DocumentControlMiddleware.php';
 $_SESSION['user'] = ['user_role' => 'admin', 'is_active' => 1];
 (new DocumentControlMiddleware())->handle();

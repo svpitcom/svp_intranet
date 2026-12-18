@@ -123,6 +123,7 @@ $errors = Session::get('errors');
     </div>
 
     <?php if ($isEdit): ?>
+        <input type="hidden" name="edit_token" value="<?= Device::editToken($device) ?>">
         <div class="form-section" style="border-bottom: none; margin-bottom: 0.5rem; padding-bottom: 0;">
             <label class="switch-modern">
                 <input type="checkbox" name="is_active" id="is_active" value="1" <?= !empty($device['is_active']) ? 'checked' : '' ?>>

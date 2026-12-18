@@ -3,6 +3,9 @@ $section = 'records';
 require __DIR__ . '/nav.php';
 $id = (int)$record['pm_record_it_id'];
 $groups = PmITFormExport::sections($answers);
+$ack = PmUserReply::acknowledgements($record, $replies ?? []);
+// Never restore form input from a different record or an earlier round.
+if (($old['etag'] ?? null) !== $etag) $old = [];
 ?>
 <style>
 .pm005 .card {width:100%;max-width:none}
@@ -37,6 +40,7 @@ $groups = PmITFormExport::sections($answers);
     <span class="badge bg-secondary"><?= $e(PmITView::label($record['status'])) ?></span>
     <a class="btn btn-outline-success ms-auto" href="<?= APP_URL ?>/pm-it/records/<?= $id ?>/export">Export IT-F-005 (.xlsx)</a>
 </div>
+<?php if (!empty($source_note)): ?><p class="small text-muted"><?= $e($source_note) ?></p><?php endif; ?>
 <?php if ($rejection): ?><div class="alert alert-warning">ส่งกลับแก้ไข <?= $e($rejection) ?></div><?php endif; ?>
 <form method="post" action="<?= APP_URL ?>/pm-it/records/<?= $id ?>/items">
     <?= $csrf ?><input type="hidden" name="etag" value="<?= $e($etag) ?>">
@@ -59,13 +63,13 @@ $groups = PmITFormExport::sections($answers);
         <div class="p-3" id="inspection-times">
             <div class="d-flex flex-wrap align-items-end gap-3">
                 <label>วันที่ตรวจสอบ
-                    <input class="form-control mt-1" type="date" name="inspection_date" required min="1000-01-01" max="<?= date('Y-m-d') ?>" value="<?= $e($record['inspection_date']) ?>">
+                    <input class="form-control mt-1" type="date" name="inspection_date" required min="1000-01-01" max="<?= date('Y-m-d') ?>" value="<?= $e($old['inspection_date'] ?? $record['inspection_date']) ?>">
                 </label>
                 <label>เวลาเริ่มตรวจ
-                    <input class="form-control mt-1" type="time" step="1" name="start_time" required value="<?= $e($record['start_time']) ?>">
+                    <input class="form-control mt-1" type="time" step="1" name="start_time" required value="<?= $e($old['start_time'] ?? $record['start_time']) ?>">
                 </label>
                 <label>เวลาสิ้นสุด
-                    <input class="form-control mt-1" type="time" step="1" name="end_time" value="<?= $e($record['end_time'] ?? '') ?>">
+                    <input class="form-control mt-1" type="time" step="1" name="end_time" value="<?= $e($old['end_time'] ?? $record['end_time'] ?? '') ?>">
                 </label>
                 <output class="py-2 fw-bold text-primary"></output>
             </div>
@@ -134,7 +138,10 @@ $groups = PmITFormExport::sections($answers);
         <?php endforeach; ?>
         </fieldset>
         <div class="p-3">
-            <?php if (!$editable): ?>ผู้ใช้งานรับทราบ <?= $e($record['user_acknowledged_by'] ?: '—') ?><?php endif; ?>
+            <?php if (!$editable): ?>
+                <div>ชื่อที่บันทึกในแบบฟอร์ม <?= $e($ack['manual'] ?: '—') ?></div>
+                <div>ผู้ตอบรับในระบบรอบนี้ <?= $e($ack['label']) ?></div>
+            <?php endif; ?>
             <?php if ($editable): ?>
                 <?php if ($recipient): ?>
                     <div class="alert alert-info">
@@ -147,7 +154,7 @@ $groups = PmITFormExport::sections($answers);
                 <?php else: ?>
                     <p class="alert alert-warning">ไม่พบผู้ใช้งานเครื่องที่เปิดใช้งานในทะเบียนอุปกรณ์ ขอปิดงานได้โดยไม่มีการแจ้งผู้ใช้</p>
                 <?php endif; ?>
-                <label class="form-label" for="acknowledged">ผู้รับทราบผล (ถ้ามี)</label><input class="form-control mb-3" id="acknowledged" name="user_acknowledged_by" maxlength="150" value="<?= $e($old['user_acknowledged_by'] ?? $record['user_acknowledged_by'] ?? '') ?>">
+                <label class="form-label" for="acknowledged">ชื่อผู้รับทราบที่ผู้ตรวจกรอกเอง (ถ้ามี)</label><input class="form-control mb-3" id="acknowledged" name="user_acknowledged_by" maxlength="150" value="<?= $e($old['user_acknowledged_by'] ?? $ack['manual']) ?>">
                 <div class="d-flex flex-wrap gap-2"><button class="btn btn-primary">บันทึกฉบับร่าง</button><button class="btn btn-success" formaction="<?= APP_URL ?>/pm-it/records/<?= $id ?>/submit" onclick="return confirm('ส่งผลตรวจเพื่ออนุมัติปิดงานหรือไม่?')">ส่งผลตรวจ / ขอปิดงาน</button></div>
                 <p class="small text-muted mt-2 mb-0">หากพบปัญหา ให้บันทึกฉบับร่างก่อน แล้วดำเนินงานแก้ไขด้านล่าง</p>
             <?php endif; ?>
@@ -174,6 +181,7 @@ $groups = PmITFormExport::sections($answers);
         <?php foreach ($operations as $op): $oid = (int)$op['pm_operations_id']; ?>
             <form class="border rounded-3 p-3 mb-3" method="post" action="<?= APP_URL ?>/pm-it/operations/<?= $oid ?>/edit">
                 <?= $csrf ?><fieldset <?= !$editable ? 'disabled' : '' ?>>
+                    <input type="hidden" name="etag" value="<?= $e($etag) ?>">
                     <input type="hidden" name="pm_it_name" value="<?= $e($op['pm_it_name']) ?>">
                     <h4 class="h6"><?= $e($op['pm_it_name']) ?></h4>
                     <p><?= nl2br($e(PmOperation::issue($op))) ?></p>
@@ -192,6 +200,7 @@ $groups = PmITFormExport::sections($answers);
         <?php if ($editable): ?><details>
                 <summary>+ เพิ่มงานแก้ไขเพิ่มเติม</summary>
                 <form class="mt-3" method="post" action="<?= APP_URL ?>/pm-it/records/<?= $id ?>/operations"><?= $csrf ?>
+                    <input type="hidden" name="etag" value="<?= $e($etag) ?>">
                     <?php PmITView::field('pm_it_name', 'หัวข้องานแก้ไข');
                     PmITView::field('pm_it_detail', 'ปัญหาที่พบ', '', 'textarea', [], false, 60000); ?>
                     <input type="hidden" name="status" value="incomplete"><button class="btn btn-outline-primary">เพิ่มงานแก้ไข</button>
@@ -209,8 +218,20 @@ $groups = PmITFormExport::sections($answers);
 <?php if ($canManage && $record['status'] === 'submitted'): ?><section class="card border-0 shadow-sm">
         <div class="card-body p-4">
             <h3 class="h5">ตรวจทานและปิดงาน</h3>
-            <form method="post" action="<?= APP_URL ?>/pm-it/records/<?= $id ?>/approve" onsubmit="return confirm('อนุมัติและปิดงาน PM นี้หรือไม่?')"><?= $csrf ?><button class="btn btn-success">อนุมัติและปิดงาน</button></form>
-            <form method="post" class="mt-3" action="<?= APP_URL ?>/pm-it/records/<?= $id ?>/reject"><?= $csrf ?><label for="reject-reason" class="form-label">เหตุผลส่งกลับแก้ไข</label><textarea id="reject-reason" name="reason" required maxlength="3000" class="form-control mb-2"></textarea><button class="btn btn-outline-danger">ส่งกลับแก้ไข</button></form>
+            <?php if ($submission_id): ?>
+                <form method="post" action="<?= APP_URL ?>/pm-it/records/<?= $id ?>/approve" onsubmit="return confirm('อนุมัติและปิดงาน PM นี้หรือไม่?')">
+                    <?= $csrf ?><input type="hidden" name="submission_id" value="<?= (int)$submission_id ?>">
+                    <button class="btn btn-success">อนุมัติและปิดงาน</button>
+                </form>
+                <form method="post" class="mt-3" action="<?= APP_URL ?>/pm-it/records/<?= $id ?>/reject">
+                    <?= $csrf ?><input type="hidden" name="submission_id" value="<?= (int)$submission_id ?>">
+                    <label for="reject-reason" class="form-label">เหตุผลส่งกลับแก้ไข</label>
+                    <textarea id="reject-reason" name="reason" required maxlength="3000" class="form-control mb-2"></textarea>
+                    <button class="btn btn-outline-danger">ส่งกลับแก้ไข</button>
+                </form>
+            <?php else: ?>
+                <p class="alert alert-warning">ไม่พบประวัติการส่งตรวจ กรุณาให้ผู้ดูแลตรวจสอบ Audit Log ก่อนปิดงาน</p>
+            <?php endif; ?>
         </div>
     </section><?php endif; ?>
 <div class="d-flex flex-wrap justify-content-between small text-muted"><span>Control Copy Lay Out · IT</span><span><?= $e(PmInspection::REVISION) ?></span></div>

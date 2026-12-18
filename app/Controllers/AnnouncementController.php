@@ -13,6 +13,7 @@ class AnnouncementController extends Controller
             $model = new Announcement();
             $item = $model->detail((int)$id, $this->currentUser());
         } catch (RuntimeException $e) {
+            if ($e instanceof PDOException) throw $e;
             http_response_code(404);
             echo 'ไม่พบประกาศ';
             return;
@@ -41,6 +42,7 @@ class AnnouncementController extends Controller
                 try {
                     $data = (new Announcement())->detail($id, $this->currentUser());
                 } catch (RuntimeException $e) {
+                    if ($e instanceof PDOException) throw $e;
                     http_response_code(404);
                     return;
                 }
@@ -66,8 +68,9 @@ class AnnouncementController extends Controller
         try {
             $saved = (new Announcement())->saveAnnouncement($id, $data, $this->currentUser(), (int)$data['version']);
         } catch (RuntimeException $e) {
+            if ($e instanceof PDOException) throw $e;
             http_response_code(422);
-            $this->form($id, $data, $e instanceof PDOException ? 'บันทึกไม่สำเร็จ' : $e->getMessage());
+            $this->form($id, $data, $e->getMessage());
             return;
         }
         Session::flash('success', 'บันทึกประกาศแล้ว');
@@ -80,7 +83,8 @@ class AnnouncementController extends Controller
             (new Announcement())->acknowledge((int)$id, $this->currentUser(), (int)$this->input('version', '0'));
             Session::flash('success', 'บันทึกการรับทราบแล้ว');
         } catch (RuntimeException $e) {
-            Session::flash('error', $e instanceof PDOException ? 'บันทึกไม่สำเร็จ' : $e->getMessage());
+            if ($e instanceof PDOException) throw $e;
+            Session::flash('error', $e->getMessage());
         }
         $this->redirect('/announcements/' . (int)$id);
     }

@@ -23,11 +23,12 @@
             <input type="hidden" name="_csrf" value="<?= htmlspecialchars(Session::csrfToken(), ENT_QUOTES, 'UTF-8') ?>">
             <button class="btn btn-outline-primary" type="submit">อัปเดต Excel ทดสอบบน SharePoint</button>
         </form>
-        <form method="post" action="<?= APP_URL ?>/users/import-excel" class="d-inline ms-2" onsubmit="return confirm('นำการแก้ไขจาก Excel มาอัปเดตบัญชีผู้ใช้งานเดิมใน Intranet หรือไม่?');">
+        <form method="post" action="<?= APP_URL ?>/users/import-excel" class="d-inline ms-2">
             <input type="hidden" name="_csrf" value="<?= htmlspecialchars(Session::csrfToken(), ENT_QUOTES, 'UTF-8') ?>">
-            <button class="btn btn-outline-success" type="submit">นำเข้าการแก้ไขจาก Excel</button>
+            <button class="btn btn-outline-success" type="submit">ตรวจรายการก่อนนำเข้าจาก Excel</button>
         </form>
-        <p class="small text-muted mt-2 mb-0">ครั้งแรกกดอัปเดตเพื่อสร้างไฟล์ <?= htmlspecialchars(SharePointClient::USER_DEMO_NAME, ENT_QUOTES, 'UTF-8') ?> ใน SharePoint ก่อน ไฟล์มีข้อมูลบัญชีแต่ไม่มีรหัสผ่าน การนำเข้าปรับปรุงเฉพาะ ID ที่มีอยู่; เพิ่มบัญชีใหม่ผ่านปุ่ม “เพิ่มผู้ใช้” และลบแถวใน Excel จะไม่ลบบัญชีในระบบ</p>
+        <p class="small text-muted mt-2 mb-0">กดอัปเดตเพื่อสร้างไฟล์ <?= htmlspecialchars(SharePointClient::USER_DEMO_NAME, ENT_QUOTES, 'UTF-8') ?> บน SharePoint สำรองการแก้ไขในไฟล์เดิมก่อนส่งออกใหม่ ไฟล์ไม่มีรหัสผ่าน แก้ไขเฉพาะคอลัมน์ B–I โดยคงรหัสผู้ใช้และคอลัมน์ J ที่ซ่อนไว้ ระบบจะข้ามแถวที่ไม่ได้แก้ไข หากบัญชีที่แก้ไขมีการเปลี่ยนใน Intranet ด้วย ระบบจะยกเลิกการนำเข้าทั้งชุด</p>
+        <p class="small text-muted mt-2 mb-0">เพิ่มบัญชีใหม่ผ่านปุ่ม “เพิ่มผู้ใช้” การลบแถวใน Excel จะไม่ลบบัญชีในระบบ หากใช้ไฟล์รุ่นเก่า ให้สำรองไฟล์ ส่งออกใหม่ แล้วคัดลอกเฉพาะช่องที่แก้ไขตามรหัสผู้ใช้</p>
     </div>
 <?php endif; ?>
 

@@ -5,16 +5,20 @@ abstract class Controller
     {
         extract($data);
         $viewFile = BASE_PATH . "/app/Views/{$view}.php";
-        if (!file_exists($viewFile)) {
-            http_response_code(500);
-            die("View not found: {$view}");
+        if (!is_file($viewFile)) throw new LogicException('View not found');
+        $baseLevel = ob_get_level();
+        try {
+            ob_start();
+            require $viewFile;
+            $content = ob_get_clean();
+            ob_start();
+            require BASE_PATH . "/app/Views/layouts/{$layout}.php";
+            $html = ob_get_clean();
+        } catch (Throwable $error) {
+            while (ob_get_level() > $baseLevel) ob_end_clean();
+            throw $error;
         }
-
-        ob_start();
-        require $viewFile;
-        $content = ob_get_clean();
-
-        require BASE_PATH . "/app/Views/layouts/{$layout}.php";
+        echo $html;
     }
 
     protected function redirect(string $path): void

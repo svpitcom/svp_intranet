@@ -2,7 +2,14 @@
 class Kpi extends Model
 {
     protected string $table = 'kpi_definitions';
-    public const SOURCES = ['manual' => 'กรอกผลเอง', 'pm_completed' => 'จำนวนบันทึก PM สำเร็จ', 'pm_success_rate' => 'สัดส่วนบันทึก PM สำเร็จ (%)', 'tickets_resolved' => 'จำนวนงานซ่อมที่แก้ไขครั้งแรก', 'repair_hours' => 'ชั่วโมงเฉลี่ยจนแก้ไขครั้งแรก'];
+    public const SOURCES = [
+        'manual' => 'กรอกผลเอง',
+        'pm_completed' => 'จำนวนบันทึก PM เดิมที่สำเร็จ',
+        'pm_success_rate' => 'สัดส่วนบันทึก PM เดิมที่สำเร็จ (%)',
+        'pm_it_approved' => 'จำนวนผลตรวจ PM IT ที่อนุมัติแล้ว',
+        'tickets_resolved' => 'จำนวนงานซ่อมที่แก้ไขครั้งแรก',
+        'repair_hours' => 'ชั่วโมงเฉลี่ยจนแก้ไขครั้งแรก',
+    ];
 
     public function people(array $user): array
     {
@@ -22,7 +29,6 @@ class Kpi extends Model
         $person = Portal::id($data['user_id'] ?? '');
         if ($person !== null) throw new RuntimeException('KPI ใหม่ต้องเป็นระดับแผนก ไม่ระบุพนักงานรายบุคคล');
         if (!$this->query('SELECT svp_department_id FROM department WHERE svp_department_id=?', [$dept])->fetch()) throw new RuntimeException('ไม่พบแผนก');
-        if ($person && !$this->query('SELECT svp_user_id FROM users WHERE svp_user_id=? AND svp_department_id=? AND is_active=1', [$person, $dept])->fetch()) throw new RuntimeException('พนักงานต้องอยู่ในแผนกที่เลือกและมีสถานะใช้งาน');
         $source = $data['source'] ?? '';
         $direction = $data['direction'] ?? '';
         if (!isset(self::SOURCES[$source]) || !in_array($direction, ['higher', 'lower'], true)) throw new RuntimeException('ประเภท KPI หรือวิธีคิดคะแนนไม่ถูกต้อง');
@@ -97,8 +103,8 @@ class Kpi extends Model
             $where .= ' AND k.department_id=?';
             $params[] = $departmentId;
         }
-        $rows = $this->query('SELECT k.*,d.svp_department_name,u.first_name,u.last_name,r.actual,r.note,r.version,r.updated_at FROM kpi_definitions k LEFT JOIN department d ON d.svp_department_id=k.department_id LEFT JOIN users u ON u.svp_user_id=k.user_id LEFT JOIN kpi_results r ON r.kpi_id=k.id WHERE ' . $where . ' ORDER BY k.department_id,k.user_id,k.id', $params)->fetchAll();
-        $auto = [];
+        $rows = $this->query('SELECT k.*,d.svp_department_name,r.actual,r.note,r.version,r.updated_at FROM kpi_definitions k LEFT JOIN department d ON d.svp_department_id=k.department_id LEFT JOIN kpi_results r ON r.kpi_id=k.id WHERE ' . $where . ' ORDER BY k.department_id,k.id', $params)->fetchAll();
+        $auto = $this->automatic($period, $rows);
         $summaries = [];
         foreach ($departments as $department) {
             $id = (int)$department['svp_department_id'];
@@ -107,9 +113,7 @@ class Kpi extends Model
         }
         foreach ($rows as &$row) {
             if ($row['source'] !== 'manual') {
-                $scope = $row['department_id'] . ':' . ($row['user_id'] ?? 0);
-                if (!isset($auto[$scope])) $auto[$scope] = $this->automatic($period, (int)$row['department_id'], $row['user_id'] ? (int)$row['user_id'] : null);
-                $row['actual'] = $auto[$scope][$row['source']];
+                $row['actual'] = $auto[$row['department_id']][$row['source']] ?? null;
             }
             $row['score'] = KpiPolicy::score($row['actual'] === null ? null : (float)$row['actual'], (float)$row['target'], $row['direction']);
             $scope = $row['department_id'] . ':' . ($row['user_id'] ?? 0);
@@ -126,16 +130,57 @@ class Kpi extends Model
         unset($row);
         return compact('rows', 'summaries', 'departments', 'departmentId');
     }
-    protected function automatic(string $period, int $dept, ?int $person): array
+    /** Aggregate only the sources requested by visible department definitions. */
+    private function automatic(string $period, array $rows): array
     {
         $start = $period . '-01';
+        if ($start > Portal::today()) return [];
         $end = (new DateTimeImmutable($start))->modify('+1 month')->format('Y-m-d');
-        if ($start > Portal::today()) return array_fill_keys(['pm_completed', 'pm_success_rate', 'tickets_resolved', 'repair_hours'], null);
-        // Attribution uses PM performer / first resolution actor and their CURRENT department.
-        $scope = $person ? 'u.svp_user_id=? AND u.svp_department_id=?' : 'u.svp_department_id=?';
-        $ids = $person ? [$person, $dept] : [$dept];
-        $pm = $this->query("SELECT COUNT(*) AS total,SUM(CASE WHEN r.result_status='completed' THEN 1 ELSE 0 END) AS completed FROM pm_record r JOIN users u ON u.svp_user_id=r.performed_by WHERE r.performed_date>=? AND r.performed_date<? AND $scope", array_merge([$start, $end], $ids))->fetch();
-        $work = $this->query("SELECT COUNT(*) AS total,AVG(TIMESTAMPDIFF(SECOND,w.created_at,e.created_at)/3600.0) AS hours FROM work_items w JOIN (SELECT work_id,MIN(id) AS event_id FROM work_events WHERE action='resolve' GROUP BY work_id) first_event ON first_event.work_id=w.id JOIN work_events e ON e.id=first_event.event_id JOIN users u ON u.svp_user_id=e.actor_id WHERE w.kind='ticket' AND e.created_at>=? AND e.created_at<? AND e.created_at>=w.created_at AND $scope", array_merge([$start, $end], $ids))->fetch();
-        return ['pm_completed' => (float)($pm['completed'] ?? 0), 'pm_success_rate' => (int)$pm['total'] > 0 ? (float)$pm['completed'] / (int)$pm['total'] * 100 : null, 'tickets_resolved' => (float)$work['total'], 'repair_hours' => $work['hours'] === null ? null : (float)$work['hours']];
+        $needed = $results = [];
+        foreach ($rows as $row) {
+            $group = match ($row['source']) {
+                'pm_completed', 'pm_success_rate' => 'legacy',
+                'pm_it_approved' => 'it',
+                'tickets_resolved', 'repair_hours' => 'repairs',
+                default => null,
+            };
+            if ($group === null) continue;
+            $department = (int)$row['department_id'];
+            $needed[$group][$department] = $department;
+            // With no observations counts are zero, rates and averages remain pending.
+            $results[$department][$row['source']] = in_array($row['source'], ['pm_success_rate', 'repair_hours'], true) ? null : 0.0;
+        }
+        foreach ($needed as $group => $ids) {
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            // Each record is attributed to the current department of its performer.
+            $sql = match ($group) {
+                'legacy' => "SELECT u.svp_department_id, COUNT(*) AS total,
+                                    SUM(CASE WHEN r.result_status='completed' THEN 1 ELSE 0 END) AS completed
+                             FROM pm_record r JOIN users u ON u.svp_user_id=r.performed_by
+                             WHERE r.performed_date>=? AND r.performed_date<?",
+                'it' => "SELECT u.svp_department_id, COUNT(*) AS total
+                         FROM pm_record_it r JOIN users u ON u.svp_user_id=r.inspector_id
+                         WHERE r.inspection_date>=? AND r.inspection_date<? AND r.status='approved'",
+                // Select the first resolution before applying the month or department filter.
+                'repairs' => "SELECT u.svp_department_id, COUNT(*) AS total,
+                                     AVG(TIMESTAMPDIFF(SECOND,w.created_at,e.created_at)/3600.0) AS hours
+                              FROM work_items w
+                              JOIN (SELECT work_id,MIN(id) AS event_id FROM work_events
+                                    WHERE action='resolve' GROUP BY work_id) first_event ON first_event.work_id=w.id
+                              JOIN work_events e ON e.id=first_event.event_id
+                              JOIN users u ON u.svp_user_id=e.actor_id
+                              WHERE e.created_at>=? AND e.created_at<? AND e.created_at>=w.created_at AND w.kind='ticket'",
+            };
+            $sql .= " AND u.svp_department_id IN ($placeholders) GROUP BY u.svp_department_id";
+            foreach ($this->query($sql, array_merge([$start, $end], $ids)) as $row) {
+                $department = (int)$row['svp_department_id'];
+                $results[$department] = array_replace($results[$department], match ($group) {
+                    'legacy' => ['pm_completed' => (float)$row['completed'], 'pm_success_rate' => $row['completed'] / $row['total'] * 100],
+                    'it' => ['pm_it_approved' => (float)$row['total']],
+                    'repairs' => ['tickets_resolved' => (float)$row['total'], 'repair_hours' => $row['hours'] === null ? null : (float)$row['hours']],
+                });
+            }
+        }
+        return $results;
     }
 }

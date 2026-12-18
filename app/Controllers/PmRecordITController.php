@@ -27,11 +27,24 @@ class PmRecordITController extends PmITController
                 return 'ID '.$id;
             }
         };
-        $device = $lookup->device((int)$record['eq_device_id']);
-        $bundle['serial'] = trim($device['serial_number'] ?? '') ?: $record['device_code_snapshot'];
-        $bundle['inspector'] = $name($record['inspector_id']);
+        $snapshot = $this->wf()->audit->reportSnapshot($id);
+        $fallback = [];
+        if (!isset($snapshot['serial'])) {
+            $fallback[] = 'Serial';
+            try {
+                $device = $lookup->device((int)$record['eq_device_id']);
+                $snapshot['serial'] = trim((string)($device['serial_number'] ?? '')) ?: '—';
+            } catch (DomainException $e) {
+                $snapshot['serial'] = '—';
+            }
+        }
+        if (!isset($snapshot['inspector'])) $fallback[] = 'ชื่อผู้ตรวจ';
+        if ($record['approved_by'] && !isset($snapshot['manager'])) $fallback[] = 'ชื่อผู้อนุมัติ';
+        $bundle['source_note'] = $fallback ? 'เอกสารเดิมอ้างอิงทะเบียนปัจจุบันสำหรับ '.implode(' และ ', $fallback) : '';
+        $bundle['serial'] = $snapshot['serial'];
+        $bundle['inspector'] = $snapshot['inspector'] ?? $name($record['inspector_id']);
         $bundle['replies'] = (new PmUserReply())->history($id);
-        $bundle['manager'] = $name($record['approved_by']);
+        $bundle['manager'] = $snapshot['manager'] ?? $name($record['approved_by']);
         return $bundle;
     }
     public function submit(int $id): void
@@ -40,11 +53,15 @@ class PmRecordITController extends PmITController
     }
     public function approve(int $id): void
     {
-        $this->change(fn() => $this->wf()->review($id, true), '/pm-it/records/' . $id, '/pm-it/records/' . $id);
+        $this->change(fn() => $this->wf()->review($id, true, $this->submissionId()), '/pm-it/records/' . $id, '/pm-it/records/' . $id);
     }
     public function reject(int $id): void
     {
-        $this->change(fn() => $this->wf()->review($id, false, $this->input('reason', '')), '/pm-it/records/' . $id, '/pm-it/records/' . $id);
+        $this->change(fn() => $this->wf()->review($id, false, $this->submissionId(), $this->input('reason', '')), '/pm-it/records/' . $id, '/pm-it/records/' . $id);
+    }
+    private function submissionId(): int
+    {
+        return (int)filter_var($_POST['submission_id'] ?? null, FILTER_VALIDATE_INT);
     }
     public function exportRecord(int $id): void
     {

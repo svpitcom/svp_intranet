@@ -13,7 +13,7 @@
         <div class="col-md-4"><label class="form-label" for="unit">หน่วย</label><input class="form-control" name="unit" id="unit" maxlength="40" value="<?= Portal::esc($data['unit']??'รายการ') ?>" required></div>
         <div class="col-md-4"><label class="form-label" for="weight">น้ำหนัก (มากกว่า 0 ถึง 100)</label><input class="form-control" type="number" name="weight" id="weight" min="0.0001" max="100" step="0.0001" value="<?= Portal::esc($data['weight']??'1') ?>" required></div>
     </div>
-    <div class="alert alert-light border mt-3 small">งานอัตโนมัติอ้างอิงผู้ทำ PM / ผู้กดซ่อมเสร็จและแผนกปัจจุบันของบุคคลนั้น สัดส่วน PM สำเร็จไม่ใช่ตัวชี้วัด PM ตรงเวลา กรุณาตรวจหัวข้อและเดือนให้ถูกต้องก่อนสร้าง</div>
+    <div class="alert alert-light border mt-3 small">PM IT นับเฉพาะผลที่อนุมัติแล้วตามเดือนที่ตรวจ แยกจาก PM เดิมที่นับตามวันที่ทำ ระบบอ้างอิงแผนกปัจจุบันของผู้ตรวจหรือผู้บันทึกว่าซ่อมเสร็จ</div>
     <button class="btn btn-primary">สร้าง KPI</button> <a class="btn btn-outline-secondary" href="<?= APP_URL ?>/kpi">ยกเลิก</a>
 </div></form>
 <script>

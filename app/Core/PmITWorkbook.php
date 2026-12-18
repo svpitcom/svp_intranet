@@ -19,7 +19,7 @@ final class PmITWorkbook
                 ++$n;
                 $lastCol = self::col(max(1, count($rows[0] ?? [])));
                 $last = max(1, count($rows));
-                $workbook .= '<sheet name="' . self::escape(mb_substr((string)$name, 0, 31)) . '" sheetId="' . $n . '" r:id="r' . $n . '"/>';
+                $workbook .= '<sheet name="' . self::escape(mb_substr(str_replace(['/', '\\', '?', '*', ':', '[', ']'], '-', (string)$name), 0, 31)) . '" sheetId="' . $n . '" r:id="r' . $n . '"/>';
                 $rels .= '<Relationship Id="r' . $n . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' . $n . '.xml"/>';
                 $types .= '<Override PartName="/xl/worksheets/sheet' . $n . '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
                 $sheet = $xml . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:' . $lastCol . $last . '"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="' . max(1, count($rows[0] ?? [])) . '" width="24" customWidth="1"/></cols><sheetData>';

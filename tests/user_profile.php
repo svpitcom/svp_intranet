@@ -41,6 +41,9 @@ INSERT INTO pm_schedule_it VALUES(1,2,1,'2099-02-01','2099-02-04','pending'),(2,
 (5,2,1,'2020-01-01','2020-01-07','in_progress');
 CREATE TABLE device(svp_device_id INTEGER,svp_device_name TEXT,brand_name TEXT,model_name TEXT,serial_number TEXT,location_name TEXT,svp_device_type_id INTEGER,svp_user_id INTEGER,is_active INTEGER);
 INSERT INTO users VALUES (1,'alpha','One','Test','one@example.test','user',13,1,1),(2,'beta','Two','Test',NULL,'admin',NULL,NULL,1);
+ALTER TABLE users ADD COLUMN photo_1 TEXT;
+ALTER TABLE users ADD COLUMN photo_2 TEXT;
+ALTER TABLE users ADD COLUMN photo_3 TEXT;
 INSERT INTO department VALUES(13,'DCC');
 INSERT INTO position VALUES(1,'Coordinator');
 INSERT INTO device_type VALUES(1,'Laptop');

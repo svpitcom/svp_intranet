@@ -35,10 +35,15 @@ denied(fn()=>$work->act($case,$maintenance,'resolve',3,'',null,array_replace($re
 check((int)$work->detail($case,$maintenance)['version']===3,'validation failures leave version unchanged');
 $_SESSION['user']=$maintenance;
 $_POST=array_replace($repair,['_csrf'=>Session::csrfToken(),'action'=>'resolve','version'=>'3','end_time'=>'08:00']);
-try { $router->dispatch('POST','/work/'.$case.'/action'); } catch(RedirectSignal $e) {}
-check(Session::get('work_form_input')['data']['end_time']==='08:00','failed repair input retained without flash type error');
-ob_start(); $router->dispatch('GET','/work/'.$case); $failedHtml=ob_get_clean();
-check(str_contains($failedHtml,'value="08:00"'),'failed input shown for correction');
+ob_start(); $router->dispatch('POST','/work/'.$case.'/action'); $failedHtml=ob_get_clean();
+check(http_response_code()===422 && str_contains($failedHtml,'value="08:00"'),'same-version validation preserves failed input');
+$_POST=array_replace($repair,['_csrf'=>Session::csrfToken(),'action'=>'save_repair','version'=>'2','repair_detail'=>'<b>Old draft</b>']);
+ob_start(); $router->dispatch('POST','/work/'.$case.'/action'); $conflictHtml=ob_get_clean();
+check(http_response_code()===409 && str_contains($conflictHtml,'&lt;b&gt;Old draft&lt;/b&gt;'),'stale draft is escaped and available for comparison');
+check(preg_match('/<textarea[^>]+name="repair_detail"[^>]*>Replaced part<\/textarea>/', $conflictHtml)===1,'latest saved text remains in editable field');
+check(substr_count($conflictHtml,'Old draft')===1 && !Session::has('work_form_input'),'stale text is never rebound to fresh version');
+check((int)$work->detail($case,$maintenance)['version']===3,'conflict preserves saved version');
+http_response_code(200);
 $_POST=[];
 $work->act($case,$maintenance,'resolve',3,'',null,$repair);
 check($work->detail($case,$dcc)['status']==='resolved','complete machine repair waits for acceptance');

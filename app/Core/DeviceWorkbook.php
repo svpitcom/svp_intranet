@@ -136,11 +136,15 @@ class DeviceWorkbook
     {
         if (!$rows) throw new RuntimeException('ไม่พบข้อมูลอุปกรณ์ในไฟล์');
         $types = [];
-        foreach ($db->query('SELECT device_type_id, device_type_name FROM device_type') as $r) $types[trim($r['device_type_name'])][] = (int) $r['device_type_id'];
-        $departments = [];
-        foreach ($db->query('SELECT svp_department_id, svp_department_name FROM department') as $r) $departments[trim($r['svp_department_name'])][] = (int) $r['svp_department_id'];
+        foreach ($db->query('SELECT svp_device_type_id, svp_device_type_name FROM device_type') as $r) $types[trim($r['svp_device_type_name'])][] = (int) $r['svp_device_type_id'];
         $users = [];
-        foreach ($db->query('SELECT svp_user_id, first_name, last_name FROM users') as $r) $users[trim($r['first_name'] . ' ' . $r['last_name'])][] = (int) $r['svp_user_id'];
+        $ownerDepartments = [];
+        foreach ($db->query('SELECT u.svp_user_id, u.first_name, u.last_name, d.svp_department_name
+                            FROM users u LEFT JOIN department d ON d.svp_department_id = u.svp_department_id') as $r) {
+            $ownerId = (int) $r['svp_user_id'];
+            $users[trim($r['first_name'] . ' ' . $r['last_name'])][] = $ownerId;
+            $ownerDepartments[$ownerId] = trim((string) $r['svp_department_name']);
+        }
         $seenIds = [];
         $actions = [];
         foreach ($rows as $index => $row) {
@@ -164,13 +168,16 @@ class DeviceWorkbook
             $last = trim((string) ($row['last_name'] ?? ''));
             if (($first === '') !== ($last === '')) throw new RuntimeException('แถว ' . $line . ': ชื่อและนามสกุลผู้รับผิดชอบต้องระบุพร้อมกัน');
             $owner = $first === '' ? null : $resolve($first . ' ' . $last, $users, 'ผู้รับผิดชอบ', $line);
+            $department = trim((string) ($row['svp_department_name'] ?? ''));
+            if ($department !== '' && ($owner === null || $department !== $ownerDepartments[$owner])) {
+                throw new RuntimeException('แถว ' . $line . ': แผนกต้องตรงกับผู้รับผิดชอบ หรือเว้นว่างเพื่อใช้แผนกตามทะเบียนผู้ใช้งาน');
+            }
             $payload = [
                 'svp_device_name' => $name,
                 'brand_name' => trim((string) ($row['brand_name'] ?? '')),
                 'model_name' => trim((string) ($row['model_name'] ?? '')),
                 'serial_number' => $serial,
-                'device_type_id' => $resolve(trim((string) ($row['device_type_name'] ?? '')), $types, 'ประเภทอุปกรณ์', $line),
-                'svp_department_id' => $resolve(trim((string) ($row['svp_department_name'] ?? '')), $departments, 'แผนก', $line),
+                'svp_device_type_id' => $resolve(trim((string) ($row['device_type_name'] ?? '')), $types, 'ประเภทอุปกรณ์', $line),
                 'svp_user_id' => $owner,
                 'is_active' => (int) $row['is_active'],
             ];
@@ -179,11 +186,18 @@ class DeviceWorkbook
         $updated = $created = 0;
         try {
             $db->beginTransaction();
-            $update = $db->prepare('UPDATE device SET svp_device_name=:svp_device_name, brand_name=:brand_name, model_name=:model_name, serial_number=:serial_number, device_type_id=:device_type_id, svp_department_id=:svp_department_id, svp_user_id=:svp_user_id, is_active=:is_active WHERE svp_device_id=:id');
+            $update = $db->prepare('UPDATE device SET svp_device_name=:svp_device_name, brand_name=:brand_name, model_name=:model_name, serial_number=:serial_number, svp_device_type_id=:svp_device_type_id, svp_user_id=:svp_user_id, is_active=:is_active WHERE svp_device_id=:id');
             $exists = $db->prepare('SELECT svp_device_id FROM device WHERE svp_device_id=? FOR UPDATE');
-            $insert = $db->prepare('INSERT INTO device (svp_device_name, brand_name, model_name, serial_number, device_type_id, svp_department_id, svp_user_id, is_active) VALUES (:svp_device_name, :brand_name, :model_name, :serial_number, :device_type_id, :svp_department_id, :svp_user_id, :is_active)');
+            $insert = $db->prepare('INSERT INTO device (svp_device_name, brand_name, model_name, serial_number, svp_device_type_id, svp_user_id, is_active) VALUES (:svp_device_name, :brand_name, :model_name, :serial_number, :svp_device_type_id, :svp_user_id, :is_active)');
+            $existingDevice = $db->prepare('SELECT svp_device_id FROM device WHERE serial_number=? AND svp_device_name=? LIMIT 1 FOR UPDATE');
             foreach ($actions as $action) {
                 if ($action['id'] === null) {
+                    // An earlier import may have committed before the Excel ID could be written back.
+                    $existingDevice->execute([$action['payload']['serial_number'], $action['payload']['svp_device_name']]);
+                    $existingId = $existingDevice->fetchColumn();
+                    if ($existingId !== false) {
+                        throw new RuntimeException('แถว ' . $action['line'] . ': ชื่ออุปกรณ์และ Serial Number ตรงกับรหัส ' . $existingId . ' ในระบบ กรุณาตรวจรหัสในคอลัมน์ A ก่อนนำเข้าซ้ำ');
+                    }
                     $insert->execute($action['payload']);
                     $created++;
                     continue;
@@ -196,8 +210,8 @@ class DeviceWorkbook
             $db->commit();
         } catch (Throwable $e) {
             if ($db->inTransaction()) $db->rollBack();
-            if ($e instanceof RuntimeException) throw $e;
-            throw new RuntimeException('นำเข้ารายการไม่ได้ ข้อมูลเดิมยังไม่เปลี่ยน กรุณาตรวจ Serial Number และข้อมูลที่ซ้ำกัน');
+            if ($e instanceof RuntimeException && !$e instanceof PDOException) throw $e;
+            throw new RuntimeException('นำเข้ารายการไม่ได้ กรุณาตรวจ Serial Number และข้อมูลที่ซ้ำกัน', 0, $e);
         }
         return ['updated' => $updated, 'created' => $created];
     }

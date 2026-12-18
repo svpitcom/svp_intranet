@@ -41,7 +41,11 @@ abstract class Model
     {
         $set = implode(', ', array_map(fn($col) => "{$col} = :{$col}", array_keys($data)));
         $data['pk_value'] = $id;
-        return $this->query("UPDATE {$this->table} SET {$set} WHERE {$pk} = :pk_value", $data)->rowCount() >= 0;
+        $result = $this->query("UPDATE {$this->table} SET {$set} WHERE {$pk} = :pk_value", $data);
+        if ($result->rowCount() > 0) return true;
+
+        // MySQL can report zero changed rows when saving an unchanged form.
+        return (bool) $this->query("SELECT 1 FROM {$this->table} WHERE {$pk} = ? LIMIT 1", [$id])->fetchColumn();
     }
 
     public function delete(int $id, string $pk = 'id'): bool

@@ -1,4 +1,4 @@
-<?php $searchTerm = Search::term(); ?>
+<?php $searchTerm = $searchTermOverride ?? Search::term(); ?>
 <form method="GET" action="<?= APP_URL . $searchPath ?>" class="list-search" role="search">
     <label for="list-search-input" class="visually-hidden">ค้นหาข้อมูลในหน้านี้</label>
     <div class="search-input-wrap">

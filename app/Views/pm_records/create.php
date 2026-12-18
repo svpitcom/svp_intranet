@@ -5,6 +5,9 @@
     require __DIR__.'/inspection.php';
     return;
 } ?>
+<?php if (($schedule['asset_group'] ?? '') === 'unclassified'): ?>
+    <div class="alert alert-warning">ยังไม่ได้จัดกลุ่มอุปกรณ์ กรุณาตรวจประเภทก่อนใช้แบบฟอร์ม PM ทั่วไป</div>
+<?php endif; ?>
 <h4 class="mb-1">บันทึกการทำ PM: <?= htmlspecialchars($schedule['pm_title']) ?></h4>
 <p class="text-muted">อุปกรณ์: <?= htmlspecialchars($schedule['svp_device_name']) ?></p>
 

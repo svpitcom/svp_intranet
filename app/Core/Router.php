@@ -42,12 +42,8 @@ class Router
                     return;
                 }
 
-                if (!class_exists($controllerName)) {
-                    http_response_code(500);
-                    die("Controller {$controllerName} not found");
-                }
-
                 $controller = new $controllerName();
+                if (!is_callable([$controller, $action])) throw new LogicException('Invalid route handler');
                 call_user_func_array([$controller, $action], array_values($params));
                 return;
             }
@@ -62,7 +58,7 @@ class Router
         [$name, $args] = array_pad(explode(':', $middleware, 2), 2, '');
         $argList = $args ? explode(',', $args) : [];
         $class = ucfirst($name) . 'Middleware';
-        if (!class_exists($class)) die("Middleware {$class} not found");
+        if (!class_exists($class)) throw new LogicException('Invalid route middleware');
         (new $class())->handle($argList);
     }
 }

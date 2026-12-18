@@ -9,7 +9,7 @@ class DashboardController extends Controller
             return;
         }
         $today = (new DateTimeImmutable('now', new DateTimeZone('Asia/Bangkok')))->format('Y-m-d');
-        $this->view('dashboard/index', (new Dashboard())->overview($today) + [
+        $this->view('dashboard/index', (new Dashboard())->overview($today, $this->currentUser()) + [
             'today' => $today,
             'user' => $this->currentUser(),
             'workStats' => (new WorkItem())->overview($this->currentUser()),

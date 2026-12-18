@@ -78,10 +78,13 @@ class PmSchedule extends Model
 
     public function findWithRelations(int $id): ?array
     {
-        $sql = "SELECT ps.*, dv.svp_device_name, dv.serial_number, d.svp_department_name, u.first_name, u.last_name
+        $sql = "SELECT ps.*, dv.svp_device_name, dv.serial_number, d.svp_department_name, u.first_name, u.last_name,
+                       " . Device::GROUP_SQL . " AS asset_group
                 FROM pm_schedule ps
                 JOIN device dv ON dv.svp_device_id = ps.svp_device_id
-                LEFT JOIN department d ON d.svp_department_id = dv.svp_department_id
+                LEFT JOIN device_type dt ON dt.svp_device_type_id = dv.svp_device_type_id
+                LEFT JOIN users holder ON holder.svp_user_id = dv.svp_user_id
+                LEFT JOIN department d ON d.svp_department_id = holder.svp_department_id
                 LEFT JOIN users u ON u.svp_user_id = ps.responsible_user_id
                 WHERE ps.pm_schedule_id = :id
                 LIMIT 1";

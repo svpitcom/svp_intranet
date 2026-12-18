@@ -13,7 +13,7 @@ foreach ([['user',6,true],['manager','6',true],['admin',2,true],['user',2,false]
 check(!MachineAccess::allows(null),'guest denied');
 check(!MachineAccess::allows(['user_role'=>'admin','is_active'=>0]),'inactive admin denied');
 $_SESSION['user']=['user_role'=>'user','svp_department_id'=>2,'is_active'=>1];
-http_response_code(200); ob_start(); (new DeviceController())->machines(); ob_end_clean();
+http_response_code(200); ob_start(); (new MachineController())->index(); ob_end_clean();
 check(http_response_code()===403,'direct machines request denied before querying devices');
 $_GET['group']='machine';
 http_response_code(200); ob_start(); (new DeviceController())->index(); ob_end_clean();

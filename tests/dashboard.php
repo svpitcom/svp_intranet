@@ -27,6 +27,17 @@ check(!str_contains($html, '/document-control') && !str_contains($html, '/sharep
 $viewData['user']['user_role'] = 'admin';
 $html = render('dashboard/index', $viewData);
 check(str_contains($html, '/document-control') && str_contains($html, '/sharepoint'), 'admin has department shortcuts');
+$it = ['svp_user_id'=>1,'user_role'=>'user','is_active'=>1,'svp_department_id'=>2];
+check(!empty($model->overview('2026-10-07',$it)['pmItUnavailable']), 'missing PM IT table keeps legacy dashboard available');
+$db->exec("CREATE TABLE pm_schedule_it(due_date TEXT, status TEXT);
+INSERT INTO pm_schedule_it VALUES ('2026-10-06','pending'), ('2026-10-07','in_progress'),
+('2026-10-13','pending'), ('2026-10-14','pending'), ('2026-10-01','completed'), ('2026-10-07','cancelled')");
+$itData=$model->overview('2026-10-07',$it);
+check($itData['pmItStats']===['overdue'=>1,'upcoming'=>2] && $data['stats']===$itData['stats'],'IT due dates and open statuses are counted separately');
+check(isset($model->overview('2026-10-07',$viewData['user'])['pmItStats']), 'admin sees PM IT stats');
+check(!isset($model->overview('2026-10-07',array_replace($it,['svp_department_id'=>6]))['pmItStats']),'other department cannot see PM IT stats');
+$itHtml=render('dashboard/index',$itData+['today'=>'2026-10-07','user'=>$it]);
+check(str_contains($itHtml,'/pm-it/schedules') && str_contains($itHtml,'/pm-it/records') && str_contains($itHtml,'/pm-schedules'),'IT and legacy links are distinct');
 for ($id = 10; $id < 20; $id++) $db->exec("INSERT INTO pm_schedule VALUES ($id, 'Extra', '2026-10-07', 1, 1, NULL)");
 check(count($model->overview('2026-10-07')['schedules']) === 6, 'dashboard limits task rows');
 $db->exec('DELETE FROM pm_schedule');

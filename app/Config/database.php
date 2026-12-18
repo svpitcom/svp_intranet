@@ -1,4 +1,6 @@
 <?php
+final class DatabaseUnavailable extends RuntimeException {}
+
 class Database
 {
     private static ?PDO $instance = null;
@@ -21,8 +23,10 @@ class Database
                     PDO::ATTR_EMULATE_PREPARES   => false,
                 ]);
             } catch (PDOException $e) {
-                error_log('DB Connection failed: ' . $e->getMessage());
-                die('เชื่อมต่อฐานข้อมูลไม่สำเร็จ กรุณาติดต่อผู้ดูแลระบบ');
+                if (in_array((int)($e->errorInfo[1] ?? $e->getCode()), [1040, 1203, 2002, 2003, 2006, 2013], true)) {
+                    throw new DatabaseUnavailable('Database temporarily unavailable', 0, $e);
+                }
+                throw $e;
             }
         }
         return self::$instance;

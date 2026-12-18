@@ -65,6 +65,7 @@ class DocumentControlController extends Controller
                 $document['file_url'] = $item['webUrl'] ?? '';
                 if ($id === null) $document['title'] = mb_substr(pathinfo($item['name'], PATHINFO_FILENAME), 0, 255);
             } catch (RuntimeException $e) {
+                if ($e instanceof PDOException) throw $e;
                 $error = $e->getMessage();
             }
         }
@@ -111,8 +112,10 @@ class DocumentControlController extends Controller
             Session::flash('success', 'บันทึกทะเบียนเอกสารและประวัติการแก้ไขแล้ว');
             $this->redirect('/document-control/' . $savedId . '/edit');
         } catch (RuntimeException $e) {
+            if ($e instanceof PDOException) throw $e;
+            http_response_code($e->getCode() === 409 ? 409 : 422);
             $data['version'] = $version;
-            $this->renderForm($data, $id, $e instanceof PDOException ? 'บันทึกทะเบียนเอกสารไม่สำเร็จ' : $e->getMessage());
+            $this->renderForm($data, $id, $e->getMessage());
         }
     }
 }

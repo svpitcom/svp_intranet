@@ -28,6 +28,7 @@ class KpiFormController extends Controller
         try {
             $row = $id !== '' ? (new KpiForm())->detail((int)$id, $this->currentUser()) : null;
         } catch (RuntimeException $e) {
+            if ($e instanceof PDOException) throw $e;
             http_response_code(403);
             require BASE_PATH . '/app/Views/errors/403.php';
             return;
@@ -42,6 +43,7 @@ class KpiFormController extends Controller
         try {
             $data['department_id'] = $row['department_id'] ?? KpiPolicy::department($this->currentUser(), $this->input('department_id', ''));
         } catch (RuntimeException $e) {
+            if ($e instanceof PDOException) throw $e;
             http_response_code(403);
             require BASE_PATH . '/app/Views/errors/403.php';
             return;
@@ -115,6 +117,7 @@ class KpiFormController extends Controller
             try {
                 $row = $model->detail((int)$id, $this->currentUser());
             } catch (RuntimeException $e) {
+                if ($e instanceof PDOException) throw $e;
                 http_response_code(403);
                 require BASE_PATH . '/app/Views/errors/403.php';
                 return;
@@ -142,6 +145,7 @@ class KpiFormController extends Controller
         try {
             $row = (new KpiForm())->detail((int)$id, $this->currentUser());
         } catch (RuntimeException $e) {
+            if ($e instanceof PDOException) throw $e;
             http_response_code(403);
             require BASE_PATH . '/app/Views/errors/403.php';
             return;
