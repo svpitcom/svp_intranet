@@ -90,7 +90,27 @@ class SharePointController extends Controller
             $client = $this->itClient();
             $download = $client->downloadDeviceDemo();
             $rows = DeviceWorkbook::parse($download['bytes']);
-            $result = DeviceWorkbook::import($rows, Database::connect());
+            $actor = (int)$this->currentUser()['svp_user_id'];
+            $signature = hash('sha256', $actor."\0".$download['eTag']."\0".$download['bytes']);
+            $previous = Session::get('devices_import_preview');
+            Session::remove('devices_import_preview');
+            if (!isset($_POST['confirm_import'])) {
+                $preview = DeviceWorkbook::preview($rows, Database::connect());
+                $token = bin2hex(random_bytes(16));
+                if ($preview) {
+                    Session::set('devices_import_preview', [
+                        'token' => $token, 'signature' => $signature,
+                        'changes' => hash('sha256', json_encode($preview, JSON_THROW_ON_ERROR)),
+                    ]);
+                }
+                $this->view('devices/import_preview', compact('preview', 'token'));
+                return;
+            }
+            if (!$previous || !hash_equals($previous['token'], $this->input('confirm_import', ''))
+                || !hash_equals($previous['signature'], $signature)) {
+                throw new RuntimeException('ไฟล์เปลี่ยนหรือหน้ายืนยันหมดอายุ กรุณาตรวจรายการใหม่');
+            }
+            $result = DeviceWorkbook::import($rows, Database::connect(), $previous['changes']);
             $message = 'นำเข้าจาก Excel แล้ว: เพิ่ม ' . $result['created'] . ' รายการ, แก้ไข ' . $result['updated'] . ' รายการ';
             try {
                 $client->syncDeviceDemo((new Device())->allWithDevice(), $download['eTag']);

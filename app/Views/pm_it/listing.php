@@ -207,6 +207,18 @@ $isOverdue = static function (array $r, string $key) use ($today): bool {
                                                 <?php if ($early): ?><input type="hidden" name="confirmed_date" value="<?= $e($r['scheduled_date']) ?>"><?php endif; ?>
                                                 <button class="btn btn-sm btn-primary"><?= $early ? 'เริ่มตรวจก่อนกำหนด' : 'เริ่มตรวจ' ?></button>
                                             </form>
+                                            <details class="w-100 mt-1">
+                                                <summary class="small text-primary">ลงผลย้อนหลัง</summary>
+                                                <form method="post" action="<?= APP_URL ?>/pm-it/schedules/<?= $id ?>/start"
+                                                      onsubmit="return confirm('เปิดงานด้วย Revision ของวันที่เลือกและเก็บวันนัดเดิมไว้ ใช่ไหม?')">
+                                                    <?= $csrf ?>
+                                                    <?php if ($early): ?><input type="hidden" name="confirmed_date" value="<?= $e($r['scheduled_date']) ?>"><?php endif; ?>
+                                                    <label class="small">วันที่ตรวจจริง
+                                                        <input type="date" name="historical_date" class="form-control form-control-sm" required max="<?= date('Y-m-d', strtotime('-1 day')) ?>">
+                                                    </label>
+                                                    <button class="btn btn-sm btn-outline-primary mt-1">เปิดแบบตรวจตามวันที่</button>
+                                                </form>
+                                            </details>
                                         <?php endif; ?>
 
                                         <?php if ($canManage && $r['status'] === 'pending'): ?>

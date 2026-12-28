@@ -78,6 +78,9 @@ $db->exec(<<<'SQL'
         pm_response_to, user_id INT, work_id INT, message, created_at, pm_reply, pm_reply_name, pm_reply_at, read_at);
     INSERT INTO pm_record_it VALUES(7,9,6,'2020-01-01','09:00','09:30',30,'draft',NULL,NULL,NULL,NULL,
         'PM7',1,'Laptop','SN','IT','PC','01');
+    ALTER TABLE pm_record_it ADD COLUMN pm_it_templates_id INT DEFAULT 1;
+    CREATE TABLE pm_it_templates(pm_it_template_id INT, revision, effective_date, expiry_date);
+    INSERT INTO pm_it_templates VALUES(1,'01','2020-01-01','2020-12-31');
     INSERT INTO pm_schedule_it VALUES(9,'in_progress',NULL);
     INSERT INTO pm_record_items VALUES(1,7,'normal','present','','','Cable','Hardware','Check','OK');
     INSERT INTO device VALUES(6,3,1);

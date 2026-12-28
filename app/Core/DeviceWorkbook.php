@@ -5,6 +5,24 @@ class DeviceWorkbook
 {
     private const COLUMNS = ['svp_device_id', 'svp_device_name', 'brand_name', 'model_name', 'serial_number', 'device_type_name', 'svp_department_name', 'first_name', 'last_name', 'is_active'];
 
+    private const VERSION = '_device_v1';
+    private const LABELS = ['รหัสอุปกรณ์', 'ชื่ออุปกรณ์', 'ยี่ห้อ', 'รุ่น', 'Serial Number', 'ประเภท', 'แผนก', 'ชื่อผู้รับผิดชอบ', 'นามสกุล', 'ใช้งาน (1/0)'];
+
+    private static function values(array $row): array
+    {
+        $values = [];
+        foreach (self::COLUMNS as $key) $values[$key] = trim((string)($row[$key] ?? ''));
+        return $values;
+    }
+
+    private static function version(array $row): string
+    {
+        // Bind both the visible cells and the referenced IDs, even for identical names.
+        $ids = [(string)($row['svp_device_type_id'] ?? ''), (string)($row['svp_user_id'] ?? '')];
+        return $row['svp_device_id'] . ':' . hash('sha256', json_encode(self::values($row), JSON_THROW_ON_ERROR))
+            . ':' . hash('sha256', json_encode($ids, JSON_THROW_ON_ERROR));
+    }
+
     public static function build(array $devices): string
     {
         if (count($devices) > 10000) throw new RuntimeException('รองรับไม่เกิน 10,000 อุปกรณ์');
@@ -24,8 +42,19 @@ class DeviceWorkbook
             $data = $xp->query('//x:sheetData')->item(0);
             foreach (iterator_to_array($xp->query('//x:sheetData/x:row[number(@r)>=7]')) as $row) $data->removeChild($row);
             $xp->query('//x:c[@r="A4"]/x:v')->item(0)->textContent = 'อัปเดตจาก Intranet: ' . (new DateTimeImmutable('now', new DateTimeZone('Asia/Bangkok')))->format('d/m/Y H:i:s') . ' (กดปุ่มเพื่ออัปเดต)';
-            $keys = self::COLUMNS;
+            $column = $doc->createElementNS($ns, 'x:col');
+            $column->setAttribute('min', '11');
+            $column->setAttribute('max', '11');
+            $column->setAttribute('hidden', '1');
+            $xp->query('//x:cols')->item(0)->appendChild($column);
+            $heading = $doc->createElementNS($ns, 'x:c');
+            $heading->setAttribute('r', 'K6');
+            $heading->setAttribute('t', 'str');
+            $heading->appendChild($doc->createElementNS($ns, 'x:v', self::VERSION));
+            $xp->query('//x:sheetData/x:row[@r="6"]')->item(0)->appendChild($heading);
+            $keys = [...self::COLUMNS, self::VERSION];
             foreach ($devices as $i => $device) {
+                $device[self::VERSION] = empty($device['svp_device_id']) ? '' : self::version($device);
                 $r = $i + 7;
                 $row = $doc->createElementNS($ns, 'x:row');
                 $row->setAttribute('r', (string) $r);
@@ -57,8 +86,14 @@ class DeviceWorkbook
                 if (!preg_match('~/xl/tables/[^/]+\.xml$~', str_replace('\\', '/', $entry->getPathname()))) continue;
                 $table = new DOMDocument();
                 $table->loadXML($entry->getContent(), LIBXML_NONET);
-                $table->documentElement->setAttribute('ref', 'A6:J' . $last);
-                foreach ($table->getElementsByTagNameNS($ns, 'autoFilter') as $filter) $filter->setAttribute('ref', 'A6:J' . $last);
+                $table->documentElement->setAttribute('ref', 'A6:K' . $last);
+                foreach ($table->getElementsByTagNameNS($ns, 'autoFilter') as $filter) $filter->setAttribute('ref', 'A6:K' . $last);
+                $columns = $table->getElementsByTagNameNS($ns, 'tableColumns')->item(0);
+                $columns->setAttribute('count', '11');
+                $version = $table->createElementNS($ns, 'x:tableColumn');
+                $version->setAttribute('id', '11');
+                $version->setAttribute('name', self::VERSION);
+                $columns->appendChild($version);
                 $updates['xl/tables/' . $entry->getFilename()] = $table->saveXML();
             }
             foreach ($updates as $name => $xml) $zip[$name] = $xml;
@@ -99,14 +134,14 @@ class DeviceWorkbook
             $xp->registerNamespace('x', $ns);
             $header = $xp->query('//x:sheetData/x:row[@r="6"]')->item(0);
             if (!$header) throw new RuntimeException('โครงสร้างไฟล์ไม่ตรงกับชีตทะเบียนอุปกรณ์');
-            $expected = ['รหัสอุปกรณ์', 'ชื่ออุปกรณ์', 'ยี่ห้อ', 'รุ่น', 'Serial Number', 'ประเภท', 'แผนก', 'ชื่อผู้รับผิดชอบ', 'นามสกุล', 'ใช้งาน (1/0)'];
+            $expected = [...self::LABELS, self::VERSION];
             $actual = [];
-            foreach (range(0, 9) as $col) $actual[] = self::cellValue($xp, $header, $col, $strings);
-            if ($actual !== $expected) throw new RuntimeException('หัวคอลัมน์ในไฟล์ Excel เปลี่ยนไป กรุณาอัปเดตไฟล์จาก Intranet ก่อนนำเข้า');
+            foreach (range(0, 10) as $col) $actual[] = self::cellValue($xp, $header, $col, $strings);
+            if ($actual !== $expected) throw new RuntimeException('ไฟล์ Excel ไม่มีคอลัมน์เวอร์ชันหรือหัวตารางเปลี่ยน กรุณาสำรองไฟล์เดิมก่อนอัปเดต Excel จาก Intranet แล้วคัดลอกเฉพาะค่าที่ต้องการแก้ไข');
             $rows = [];
             foreach ($xp->query('//x:sheetData/x:row[number(@r)>=7]') as $row) {
                 $values = [];
-                foreach (range(0, 9) as $col) {
+                foreach (range(0, 10) as $col) {
                     $letter = chr(65 + $col) . $row->getAttribute('r');
                     $cell = $xp->query('./x:c[@r="' . $letter . '"]', $row)->item(0);
                     if (!$cell) {
@@ -117,7 +152,7 @@ class DeviceWorkbook
                     $values[] = self::cellValue($xp, $row, $col, $strings);
                 }
                 if (count(array_filter($values, static fn($v) => trim((string) $v) !== '')) === 0) continue;
-                $rows[] = array_combine(self::COLUMNS, array_map(static fn($v) => trim((string) $v), $values)) + ['_row' => (int) $row->getAttribute('r')];
+                $rows[] = array_combine([...self::COLUMNS, self::VERSION], array_map(static fn($v) => trim((string) $v), $values)) + ['_row' => (int) $row->getAttribute('r')];
                 if (count($rows) > 10000) throw new RuntimeException('ไฟล์มีอุปกรณ์เกิน 10,000 รายการ');
             }
             return $rows;
@@ -131,20 +166,28 @@ class DeviceWorkbook
         }
     }
 
-    /** Import rows atomically; blank ID inserts with database-generated ID, existing ID updates. */
-    public static function import(array $rows, PDO $db): array
+    private static function changes(array $rows, PDO $db, bool $lock): array
     {
         if (!$rows) throw new RuntimeException('ไม่พบข้อมูลอุปกรณ์ในไฟล์');
         $types = [];
         foreach ($db->query('SELECT svp_device_type_id, svp_device_type_name FROM device_type') as $r) $types[trim($r['svp_device_type_name'])][] = (int) $r['svp_device_type_id'];
         $users = [];
         $ownerDepartments = [];
-        foreach ($db->query('SELECT u.svp_user_id, u.first_name, u.last_name, d.svp_department_name
-                            FROM users u LEFT JOIN department d ON d.svp_department_id = u.svp_department_id') as $r) {
+        foreach (
+            $db->query('SELECT u.svp_user_id, u.first_name, u.last_name, d.svp_department_name
+                            FROM users u LEFT JOIN department d ON d.svp_department_id = u.svp_department_id') as $r
+        ) {
             $ownerId = (int) $r['svp_user_id'];
             $users[trim($r['first_name'] . ' ' . $r['last_name'])][] = $ownerId;
             $ownerDepartments[$ownerId] = trim((string) $r['svp_department_name']);
         }
+        $suffix = $lock && $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $find = $db->prepare('SELECT dv.*,dt.svp_device_type_name AS device_type_name,
+            u.first_name,u.last_name,d.svp_department_name FROM device dv
+            LEFT JOIN device_type dt ON dt.svp_device_type_id=dv.svp_device_type_id
+            LEFT JOIN users u ON u.svp_user_id=dv.svp_user_id
+            LEFT JOIN department d ON d.svp_department_id=u.svp_department_id
+            WHERE dv.svp_device_id=?' . $suffix);
         $seenIds = [];
         $actions = [];
         foreach ($rows as $index => $row) {
@@ -153,7 +196,22 @@ class DeviceWorkbook
             if ($idText !== '' && !preg_match('/^[1-9][0-9]*$/D', $idText)) throw new RuntimeException('แถว ' . $line . ': รหัสอุปกรณ์ต้องเป็นจำนวนเต็มบวกหรือเว้นว่างสำหรับอุปกรณ์ใหม่');
             $id = $idText === '' ? null : (int) $idText;
             if ($id !== null && isset($seenIds[$id])) throw new RuntimeException('แถว ' . $line . ': รหัสอุปกรณ์ซ้ำในไฟล์');
-            if ($id !== null) $seenIds[$id] = true;
+            $token = $row[self::VERSION] ?? '';
+            $current = [];
+            if ($id !== null) {
+                $seenIds[$id] = true;
+                if (!preg_match('/^' . $id . ':([a-f0-9]{64}):[a-f0-9]{64}$/D', $token, $parts)) {
+                    throw new RuntimeException("แถว $line รหัสคอลัมน์ A หรือเวอร์ชันไม่ตรง กรุณาสำรองไฟล์แล้วส่งออกใหม่");
+                }
+                if (hash_equals($parts[1], hash('sha256', json_encode(self::values($row), JSON_THROW_ON_ERROR)))) continue;
+                $find->execute([$id]);
+                $current = $find->fetch(PDO::FETCH_ASSOC);
+                if (!$current || !hash_equals(self::version($current), $token)) {
+                    throw new RuntimeException("แถว $line อุปกรณ์ #$id เปลี่ยนหลังส่งออก ยกเลิกทั้งชุด กรุณาสำรองไฟล์แล้วส่งออกใหม่");
+                }
+            } elseif ($token !== '') {
+                throw new RuntimeException("แถว $line มีเวอร์ชันเดิม กรุณาเพิ่มเครื่องใหม่ในแถวว่าง");
+            }
             $name = trim((string) ($row['svp_device_name'] ?? ''));
             $serial = trim((string) ($row['serial_number'] ?? ''));
             if ($name === '' || $serial === '') throw new RuntimeException('แถว ' . $line . ': ชื่ออุปกรณ์และ Serial Number จำเป็นต้องกรอก');
@@ -181,13 +239,33 @@ class DeviceWorkbook
                 'svp_user_id' => $owner,
                 'is_active' => (int) $row['is_active'],
             ];
-            $actions[] = ['id' => $id, 'payload' => $payload, 'line' => $line];
+            $before = self::values($current);
+            $after = self::values($row);
+            $after['svp_department_name'] = $owner === null ? '' : $ownerDepartments[$owner];
+            $diff = [];
+            foreach (self::COLUMNS as $i => $key) {
+                if ($before[$key] !== $after[$key]) $diff[self::LABELS[$i]] = [$before[$key], $after[$key]];
+            }
+            if ($diff) $actions[] = compact('id', 'payload', 'line', 'diff');
         }
+        return $actions;
+    }
+
+    public static function preview(array $rows, PDO $db): array
+    {
+        return self::changes($rows, $db, false);
+    }
+
+    public static function import(array $rows, PDO $db, ?string $expected = null): array
+    {
         $updated = $created = 0;
         try {
             $db->beginTransaction();
+            $actions = self::changes($rows, $db, true);
+            if ($expected !== null && !hash_equals($expected, hash('sha256', json_encode($actions, JSON_THROW_ON_ERROR)))) {
+                throw new RuntimeException('รายการเปลี่ยนหลังตรวจสอบ กรุณาตรวจรายการอีกครั้ง');
+            }
             $update = $db->prepare('UPDATE device SET svp_device_name=:svp_device_name, brand_name=:brand_name, model_name=:model_name, serial_number=:serial_number, svp_device_type_id=:svp_device_type_id, svp_user_id=:svp_user_id, is_active=:is_active WHERE svp_device_id=:id');
-            $exists = $db->prepare('SELECT svp_device_id FROM device WHERE svp_device_id=? FOR UPDATE');
             $insert = $db->prepare('INSERT INTO device (svp_device_name, brand_name, model_name, serial_number, svp_device_type_id, svp_user_id, is_active) VALUES (:svp_device_name, :brand_name, :model_name, :serial_number, :svp_device_type_id, :svp_user_id, :is_active)');
             $existingDevice = $db->prepare('SELECT svp_device_id FROM device WHERE serial_number=? AND svp_device_name=? LIMIT 1 FOR UPDATE');
             foreach ($actions as $action) {
@@ -202,8 +280,6 @@ class DeviceWorkbook
                     $created++;
                     continue;
                 }
-                $exists->execute([$action['id']]);
-                if (!$exists->fetchColumn()) throw new RuntimeException('แถว ' . $action['line'] . ': ไม่พบรหัสอุปกรณ์ ' . $action['id'] . ' ใน Intranet หากเป็นอุปกรณ์ใหม่ให้เว้นช่องรหัสอุปกรณ์ (คอลัมน์ A) ว่าง หากแก้ไขรายการเดิมให้ใช้รหัสจาก Intranet แล้วนำเข้าอีกครั้ง (ยังไม่ได้บันทึกทั้งชุด)');
                 $update->execute($action['payload'] + ['id' => $action['id']]);
                 $updated++;
             }

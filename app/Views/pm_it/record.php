@@ -55,6 +55,10 @@ if (($old['etag'] ?? null) !== $etag) $old = [];
                 <span>วันที่ตรวจสอบ</span><strong><?= $e(date('d/m/Y',strtotime($record['inspection_date']))) ?></strong>
                 <?php endif; ?>
                 <span>ประเภท / Revision</span><strong><?= $e($record['device_type_snapshot'].' · '.$record['template_revision_snapshot']) ?></strong>
+                <?php if (isset($revisionPeriod)): ?>
+                    <span>ช่วงที่ใช้แบบตรวจนี้</span>
+                    <strong><?= $e(date('d/m/Y', strtotime($revisionPeriod[0]))) ?> – <?= $e(date('d/m/Y', strtotime($revisionPeriod[1]))) ?></strong>
+                <?php endif; ?>
             </div>
             <div class="sign">ผู้จัดการแผนกไอที<strong><?= $e(($manager ?? '') ?: '—') ?></strong><small>IT MGR.</small></div>
             <div class="sign">ผู้รับผิดชอบการตรวจสอบ<strong><?= $e($inspector ?? $record['inspector_id']) ?></strong><small>IT</small></div>
@@ -63,10 +67,10 @@ if (($old['etag'] ?? null) !== $etag) $old = [];
         <div class="p-3" id="inspection-times">
             <div class="d-flex flex-wrap align-items-end gap-3">
                 <label>วันที่ตรวจสอบ
-                    <input class="form-control mt-1" type="date" name="inspection_date" required min="1000-01-01" max="<?= date('Y-m-d') ?>" value="<?= $e($old['inspection_date'] ?? $record['inspection_date']) ?>">
+                    <input class="form-control mt-1" type="date" name="inspection_date" required min="<?= $e($revisionPeriod[0] ?? '1000-01-01') ?>" max="<?= $e(min($revisionPeriod[1] ?? '9999-12-31', date('Y-m-d'))) ?>" data-today="<?= date('Y-m-d') ?>" value="<?= $e($old['inspection_date'] ?? $record['inspection_date']) ?>">
                 </label>
                 <label>เวลาเริ่มตรวจ
-                    <input class="form-control mt-1" type="time" step="1" name="start_time" required value="<?= $e($old['start_time'] ?? $record['start_time']) ?>">
+                    <input class="form-control mt-1" type="time" step="1" name="start_time" required value="<?= $e($old['start_time'] ?? $record['start_time'] ?? '') ?>">
                 </label>
                 <label>เวลาสิ้นสุด
                     <input class="form-control mt-1" type="time" step="1" name="end_time" value="<?= $e($old['end_time'] ?? $record['end_time'] ?? '') ?>">
@@ -88,7 +92,7 @@ if (($old['etag'] ?? null) !== $etag) $old = [];
             };
             panel.addEventListener('input', refresh);
             day.form.addEventListener('submit', event => {
-                if (event.submitter?.hasAttribute('formaction') && day.value < day.max && !end.value) {
+                if (event.submitter?.hasAttribute('formaction') && day.value < day.dataset.today && !end.value) {
                     event.preventDefault();
                     end.setCustomValidity('กรุณาระบุเวลาสิ้นสุดสำหรับผลตรวจย้อนหลัง');
                     end.reportValidity();

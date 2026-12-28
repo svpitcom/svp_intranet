@@ -44,7 +44,7 @@ $sortLink = function (string $column, string $label, string $sort, string $dir, 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
         <?php if ($group !== ''): ?>
-            <h1 class="h4"><?= ['it'=>'อุปกรณ์ IT', 'machine'=>'เครื่องจักร', 'unclassified'=>'ยังไม่จัดกลุ่ม'][$group] ?></h1>
+            <h1 class="h4"><?= ['it' => 'อุปกรณ์ IT', 'machine' => 'เครื่องจักร', 'unclassified' => 'ยังไม่จัดกลุ่ม'][$group] ?></h1>
             <a href="<?= APP_URL ?>/devices">ทะเบียนรวม</a>
         <?php elseif (ItDeviceAccess::allows($currentUser)): ?>
             <a class="btn btn-outline-primary btn-sm me-2" href="<?= APP_URL ?>/it-devices">อุปกรณ์ IT</a>
@@ -71,11 +71,11 @@ require BASE_PATH . '/app/Views/partials/search.php'; ?>
                 <input type="hidden" name="_csrf" value="<?= htmlspecialchars(Session::csrfToken(), ENT_QUOTES, 'UTF-8') ?>">
                 <button class="btn btn-outline-primary" type="submit">อัปเดต Excel ทดสอบบน SharePoint</button>
             </form>
-            <form method="post" action="<?= APP_URL ?>/devices/import-excel" class="mt-2" onsubmit="return confirm('นำข้อมูลจาก Excel มาเพิ่มหรือแก้ไขทะเบียนใน Intranet ใช่ไหม? ถ้าใช้รหัสอุปกรณ์เดิม ระบบจะแก้รายการนั้น หากเว้นรหัส ระบบจะเพิ่มรายการใหม่');">
+            <form method="post" action="<?= APP_URL ?>/devices/import-excel" class="mt-2">
                 <input type="hidden" name="_csrf" value="<?= htmlspecialchars(Session::csrfToken(), ENT_QUOTES, 'UTF-8') ?>">
-                <button class="btn btn-outline-success" type="submit">นำเข้าการแก้ไขจาก Excel</button>
+                <button class="btn btn-outline-success" type="submit">ตรวจรายการก่อนนำเข้าจาก Excel</button>
             </form>
-            <p class="small text-muted mt-2 mb-0">ส่งออกจากทะเบียนทั้งหมด เว้นรหัสเพื่อเพิ่มเครื่องหรือใช้รหัสเดิมเพื่อแก้ไข แผนกต้องตรงกับผู้ถือครอง หากไม่มีผู้ถือครองให้เว้นแผนกว่าง การลบแถวจะไม่ลบอุปกรณ์ หากไฟล์ยังไม่ได้รับรหัสใหม่ให้ตรวจทะเบียนก่อนนำเข้าซ้ำ</p>
+            <p class="small text-muted mt-2 mb-0">สำรองไฟล์เก่าก่อนอัปเดต Excel ครั้งแรกเพื่อรับคอลัมน์เวอร์ชัน เพิ่มเครื่องใหม่ในแถวว่างโดยเว้นรหัสไว้ แผนกต้องตรงกับผู้ถือครอง การลบแถวจะไม่ลบอุปกรณ์</p>
         </div>
     <?php endif; ?>
     <div class="table-responsive">

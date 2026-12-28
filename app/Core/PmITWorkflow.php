@@ -423,12 +423,12 @@ final class PmITWorkflow
     }
     private function actorName(): string
     {
-        $name = trim(($this->user['first_name'] ?? '').' '.($this->user['last_name'] ?? ''));
-        return $name !== '' ? $name : 'ID '.$this->actor;
+        $name = trim(($this->user['first_name'] ?? '') . ' ' . ($this->user['last_name'] ?? ''));
+        return $name !== '' ? $name : 'ID ' . $this->actor;
     }
-    public function start(int $id, string $confirmedDate = ''): int
+    public function start(int $id, string $confirmedDate = '', string $historicalDate = ''): int
     {
-        return $this->tx(function () use ($id, $confirmedDate) {
+        return $this->tx(function () use ($id, $confirmedDate, $historicalDate) {
             $s = $this->schedules->requireRow($id, true);
             if (!$this->canManage() && !empty($s['assigned_to']) && (int)$s['assigned_to'] !== $this->actor) throw new DomainException('งานนี้มอบหมายให้ผู้ตรวจคนอื่น', 403);
             $existing = $this->records->forSchedule($id);
@@ -436,6 +436,11 @@ final class PmITWorkflow
             if ($s['status'] !== 'pending') throw new DomainException('เปิดได้เฉพาะงานรอตรวจ');
             $now = new DateTimeImmutable();
             $today = $now->format('Y-m-d');
+            $date = $today;
+            if ($historicalDate !== '') {
+                $date = self::date(['inspection_date' => $historicalDate], 'inspection_date');
+                if ($date >= $today) throw new DomainException('การลงผลย้อนหลังต้องเลือกวันที่ก่อนวันนี้');
+            }
             $early = $s['scheduled_date'] > $today;
             if ($early && $confirmedDate !== $s['scheduled_date']) {
                 throw new DomainException('กรุณาตรวจสอบวันนัดล่าสุดและยืนยันเริ่มตรวจก่อนกำหนดอีกครั้ง', 409);
@@ -444,7 +449,7 @@ final class PmITWorkflow
             if (!$d['is_active']) throw new DomainException('อุปกรณ์ปิดใช้งานอยู่');
             $type = $this->devices->type((int)$d['svp_device_type_id']);
             // Resolve published revision on inspection day, not the batch creation day.
-            $t = $this->effective((int)$d['svp_device_type_id'], $today);
+            $t = $this->effective((int)$d['svp_device_type_id'], $date);
             $v = [
                 'record_no' => 'PM-' . date('YmdHis') . '-' . strtoupper(bin2hex(random_bytes(4))),
                 'pm_schedule_it_id' => $id,
@@ -456,8 +461,8 @@ final class PmITWorkflow
                 'department_snapshot' => $this->devices->department($d),
                 'template_revision_snapshot' => $t['revision'],
                 'inspector_id' => $this->actor,
-                'inspection_date' => $today,
-                'start_time' => $now->format('H:i:s'),
+                'inspection_date' => $date,
+                'start_time' => $historicalDate === '' ? $now->format('H:i:s') : null,
                 'status' => 'draft'
             ];
             if (mb_strlen($v['device_type_snapshot']) > 150 || mb_strlen($v['department_snapshot']) > 150) throw new DomainException('ชื่อประเภทหรือแผนกยาวเกิน 150 ตัวอักษรสำหรับ Snapshot');
@@ -489,7 +494,9 @@ final class PmITWorkflow
             }
             $this->schedules->update($id, ['status' => 'in_progress', 'assigned_to' => $this->actor, 'started_at' => $now->format('Y-m-d H:i:s')]);
             $this->log('record', $rid, 'start', null, $v + [
-                'scheduled_date' => $s['scheduled_date'], 'early_start' => $early,
+                'scheduled_date' => $s['scheduled_date'],
+                'early_start' => $early,
+                'historical_entry' => $historicalDate !== '',
                 'report' => ['serial' => trim((string)($d['serial_number'] ?? '')) ?: '—', 'inspector' => $this->actorName()]
             ]);
             return $rid;
@@ -502,6 +509,10 @@ final class PmITWorkflow
         $r = $this->records->requireRow($id);
         $bundle = $this->recordBundle($id, $r, $round, $lockRecipient);
         $bundle['editable'] = $this->canInspect($r) && in_array($r['status'], ['draft', 'rejected'], true);
+        if ($bundle['editable'] || $r['status'] === 'submitted') {
+            $revision = $this->templates->requireRow((int)$r['pm_it_templates_id']);
+            $bundle['revisionPeriod'] = [$revision['effective_date'], $revision['expiry_date']];
+        }
         $bundle['rejection'] = '';
         if ($r['status'] === 'rejected') {
             $rejection = $this->audit->rejection($id);
@@ -532,6 +543,18 @@ final class PmITWorkflow
             throw new DomainException('ข้อมูลถูกเปลี่ยนแล้ว กรุณาตรวจข้อมูลล่าสุดก่อนบันทึกอีกครั้ง', 409);
         }
         return $bundle;
+    }
+    private function validateRevisionDate(array $record, string $date): void
+    {
+        $revision = $this->templates->requireRow((int)$record['pm_it_templates_id'], true);
+        if ($date < $revision['effective_date'] || $date > $revision['expiry_date']) {
+            throw new DomainException(sprintf(
+                'วันที่ตรวจอยู่นอกช่วงของ Revision %s (%s ถึง %s) กรุณาใช้วันที่ตรงกับแบบตรวจ หรือลงผลย้อนหลังผ่านงานตรวจใหม่ ระบบยังเก็บคำตอบเดิมไว้',
+                $revision['revision'],
+                $revision['effective_date'],
+                $revision['expiry_date']
+            ));
+        }
     }
     private static function inspectionTimes(array $data, array $old, bool $submit): array
     {
@@ -570,12 +593,13 @@ final class PmITWorkflow
             $old = $bundle['record'];
             if ($notify && !$bundle['recipient']) throw new DomainException('ไม่พบผู้ใช้งานเครื่องที่เปิดใช้งาน กรุณาตรวจทะเบียนอุปกรณ์');
             $times = self::inspectionTimes($data, $old, $submit);
+            $this->validateRevisionDate($old, $times['inspection_date']);
             $incoming = $data['answers'] ?? [];
             if (!is_array($incoming)) throw new DomainException('รูปแบบคำตอบไม่ถูกต้อง');
             $known = array_map('strval', array_column($bundle['answers'], 'pm_record_items_id'));
             if (array_diff(array_map('strval', array_keys($incoming)), $known)) throw new DomainException('มีหัวข้อตรวจที่ไม่ใช่ของงานนี้');
             if (array_diff($known, array_map('strval', array_keys($incoming)))) throw new DomainException('ข้อมูล Checklist ส่งมาไม่ครบ กรุณาโหลดหน้าใหม่หรือตรวจขีดจำกัดฟอร์มของเซิร์ฟเวอร์');
-            $counts = ['normal'=>0, 'abnormal'=>0, 'na'=>0, ''=>0];
+            $counts = ['normal' => 0, 'abnormal' => 0, 'na' => 0, '' => 0];
             $operations = array_column($bundle['operations'], null, 'pm_operations_id');
             $linked = [];
             foreach ($operations as $op) {
@@ -639,9 +663,16 @@ final class PmITWorkflow
             $after = ['record' => $this->records->requireRow($id), 'answers' => $this->answers->forRecord($id)];
             if ($notify) {
                 $after['notified_user_id'] = (int)$bundle['recipient']['svp_user_id'];
-                $message = sprintf('ผล PM %s วันที่ %s · ผ่าน %d · ไม่ผ่าน %d · N/A %d · ยังไม่ตรวจ %d · รออนุมัติปิดงาน · %s',
-                    mb_substr($old['device_name_snapshot'], 0, 90), date('d/m/Y', strtotime($times['inspection_date'])),
-                    $counts['normal'], $counts['abnormal'], $counts['na'], $counts[''], $old['record_no']);
+                $message = sprintf(
+                    'ผล PM %s วันที่ %s · ผ่าน %d · ไม่ผ่าน %d · N/A %d · ยังไม่ตรวจ %d · รออนุมัติปิดงาน · %s',
+                    mb_substr($old['device_name_snapshot'], 0, 90),
+                    date('d/m/Y', strtotime($times['inspection_date'])),
+                    $counts['normal'],
+                    $counts['abnormal'],
+                    $counts['na'],
+                    $counts[''],
+                    $old['record_no']
+                );
                 // A standalone summary has no work item or IT-only link.
                 $this->db->prepare('INSERT INTO portal_notifications(user_id,work_id,message,created_at,pm_record_id) VALUES (?,0,?,?,?)')
                     ->execute([$after['notified_user_id'], mb_substr($message, 0, 255), Portal::now(), $id]);
@@ -655,6 +686,7 @@ final class PmITWorkflow
         $this->tx(function () use ($id, $approve, $submissionId, $reason) {
             $old = $this->records->requireRow($id, true);
             if ($old['status'] !== 'submitted') throw new DomainException('ตรวจทานได้เฉพาะงานที่ส่งตรวจแล้ว');
+            if ($approve) $this->validateRevisionDate($old, $old['inspection_date']);
             if ($submissionId <= 0 || $submissionId !== $this->audit->latestSubmission($id)) {
                 throw new DomainException('รอบส่งตรวจไม่ตรงกับข้อมูลล่าสุด กรุณาเปิดผลตรวจใหม่ก่อนตรวจทาน', 409);
             }
@@ -672,7 +704,8 @@ final class PmITWorkflow
             }
             $this->schedules->update((int)$old['pm_schedule_it_id'], ['status' => $approve ? 'completed' : 'in_progress', 'completed_at' => $approve ? date('Y-m-d H:i:s') : null]);
             $this->log('record', $id, $approve ? 'approve' : 'reject', $old, $v + [
-                'reason' => $reason, 'submission_id' => $submissionId,
+                'reason' => $reason,
+                'submission_id' => $submissionId,
                 'report' => $approve ? ['manager' => $this->actorName()] : []
             ]);
         });

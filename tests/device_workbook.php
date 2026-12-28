@@ -23,7 +23,8 @@ function inspectWorkbook(array $rows): array
             if (str_contains(str_replace('\\', '/', $entry->getPathname()), '/xl/tables/')) {
                 $table = new DOMDocument();
                 $table->loadXML($entry->getContent());
-                check($table->documentElement->getAttribute('ref') === 'A6:J' . max(7, count($rows) + 6), 'table extends to new data size');
+                check($table->documentElement->getAttribute('ref') === 'A6:K' . max(7, count($rows) + 6), 'version sorts with device rows');
+                check($xp->query('//x:col[@min="11" and @hidden="1"]')->length===1,'hidden version column');
             }
         }
         check(isset($zip['xl/worksheets/sheet2.xml']), 'mapping sheet preserved');

@@ -41,8 +41,17 @@ class Device extends Model
 
     public static function editToken(array $row): string
     {
-        $keys = ['svp_device_id', 'svp_device_name', 'brand_name', 'model_name', 'serial_number',
-                 'svp_device_type_id', 'svp_user_id', 'location_name', 'is_active'];
+        $keys = [
+            'svp_device_id',
+            'svp_device_name',
+            'brand_name',
+            'model_name',
+            'serial_number',
+            'svp_device_type_id',
+            'svp_user_id',
+            'location_name',
+            'is_active'
+        ];
         return hash('sha256', json_encode(array_map(static fn($k) => $row[$k] ?? null, $keys), JSON_THROW_ON_ERROR));
     }
 
@@ -85,7 +94,7 @@ class Device extends Model
 
     public function allWithDevice(): array
     {
-        $sql = "SELECT " . self::SELECT_COLUMNS . ", " . self::GROUP_SQL . " AS asset_group
+        $sql = "SELECT " . self::SELECT_COLUMNS . ", dv.svp_device_type_id, dv.svp_user_id, " . self::GROUP_SQL . " AS asset_group
                 " . self::FROM_JOINS . "
                 ORDER BY dv.svp_device_name";
         return $this->query($sql)->fetchAll();
@@ -132,8 +141,14 @@ class Device extends Model
         }
 
         $columns = [
-            'dv.svp_device_name', 'dv.brand_name', 'dv.model_name', 'dv.serial_number',
-            'dt.svp_device_type_name', 'd.svp_department_name', 'u.first_name', 'u.last_name',
+            'dv.svp_device_name',
+            'dv.brand_name',
+            'dv.model_name',
+            'dv.serial_number',
+            'dt.svp_device_type_name',
+            'd.svp_department_name',
+            'u.first_name',
+            'u.last_name',
         ];
 
         foreach ($tokens as $tokenIndex => $token) {
