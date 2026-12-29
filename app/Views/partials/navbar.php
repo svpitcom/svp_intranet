@@ -23,6 +23,11 @@ if (str_starts_with($currentPath, '/work/')) $sectionName = 'รายละเ�
     </div>
     <?php if ($navUser): ?>
         <div class="d-flex align-items-center gap-2">
+            <button type="button" id="print-page" class="btn btn-outline-primary text-nowrap"
+                    title="พิมพ์หน้านี้" aria-label="พิมพ์หน้านี้">
+                <i class="bi bi-printer" aria-hidden="true"></i>
+                <span class="d-none d-md-inline">พิมพ์</span>
+            </button>
             <?php $unreadNotifications = (new PortalNotification())->unread((int)$navUser['svp_user_id'], DccWorkspace::restricted($navUser)); ?>
             <a href="<?= APP_URL ?>/notifications" class="btn btn-outline-primary position-relative" aria-label="การแจ้งเตือน ยังไม่อ่าน <?= $unreadNotifications ?> รายการ" title="การแจ้งเตือน">
                 <i class="bi bi-bell" aria-hidden="true"></i>

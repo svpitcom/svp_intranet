@@ -1497,3 +1497,37 @@ textarea {
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+    @page { margin: 12mm; }
+    .app-sidebar, .app-topbar, .workspace-caption, .workspace-footer,
+    .skip-link, .offcanvas-backdrop, .app-content .btn, .app-content button,
+    .app-content .pagination, .app-content .no-print { display: none !important; }
+    html, body.app-body, .app-body .app-workspace, .app-workspace #main-content {
+        display: block !important;
+        background: white !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        max-width: none !important;
+        min-height: 0 !important;
+        height: auto !important;
+        overflow: visible !important;
+    }
+    #main-content .card, #main-content .table-responsive {
+        max-width: 100% !important;
+        overflow: visible !important;
+        box-shadow: none !important;
+    }
+    #main-content table { width: 100% !important; min-width: 0 !important; }
+    #main-content table :is(th, td) {
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+        min-width: 0 !important;
+        padding: 4pt !important;
+        font-size: 9pt !important;
+    }
+    #main-content thead { display: table-header-group; }
+    #main-content tr { break-inside: avoid; }
+    #main-content :is(h1,h2,h3,h4) { break-after: avoid; }
+}

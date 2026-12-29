@@ -1,4 +1,5 @@
 document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('print-page')?.addEventListener('click', () => window.print());
     const sidebarToggle = document.getElementById('sidebar-toggle');
     if (sidebarToggle) {
         const root = document.documentElement;
